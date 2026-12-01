@@ -24,6 +24,8 @@ import {
   getTeacherAttendanceRecordsForAdmin,
   importTimetablePasteAndSmartUpdate,
   getTimetableVersions,
+  getAdminSections,
+  importStudentsByAdmin,
 } from '../controllers/adminController.js';
 import { requireAuth, requireRole } from '../middlewares/authMiddleware.js';
 import multer from 'multer';
@@ -41,6 +43,7 @@ const upload = multer({
   fileFilter: (_req, file, cb) => {
     const allowed = [
       'text/csv',
+      'text/plain',
       'application/csv',
       'application/pdf',
       'application/msword',                                          // .doc
@@ -48,7 +51,7 @@ const upload = multer({
       'application/octet-stream',                                   // generic binary (fallback)
     ];
     const ext = (file.originalname || '').split('.').pop().toLowerCase();
-    const allowedExts = ['csv', 'pdf', 'doc', 'docx'];
+    const allowedExts = ['csv', 'pdf', 'doc', 'docx', 'txt'];
 
     if (allowed.includes(file.mimetype) || allowedExts.includes(ext)) {
       cb(null, true);
@@ -82,9 +85,11 @@ router.post('/users', requireRole('ADMIN'), createUser);
 router.delete('/users/:userId', requireRole('ADMIN'), deleteUser);
 router.post('/users/reset-password', requireRole('ADMIN'), resetUserPassword);
 router.get('/departments', getDepartments);
+router.get('/sections', getAdminSections);
 router.post('/departments', requireRole('ADMIN'), createDepartment);
 router.post('/courses', requireRole('ADMIN', 'HOD'), createCourse);
 router.post('/sections', requireRole('ADMIN', 'HOD'), createSection);
+router.post('/students/import', upload.single('file'), importStudentsByAdmin);
 
 // Timetable & Class Schedule Management
 router.get('/timetable/manage', getTimetableMetadata);

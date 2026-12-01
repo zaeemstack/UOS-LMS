@@ -24,7 +24,20 @@ WEDNESDAY,11:00,12:00,MTH-101,Calculus I,BS.PHY1-A,Ms. Misbah,4.1.4
 THURSDAY,09:00,10:00,PHY-407,Solid State Physics,BS.PHY7-A,Dr. M. Asif Nawaz,4.1.21
 FRIDAY,08:00,09:00,PHY-305,Quantum Mechanics,BS.PHY5-A,Ms. Shumaila Fatima,4.1.20`;
 
-export const HodTimetableManagerScreen = ({ onBack, onTabChange, activeTab = 'timetable' }) => {
+const SAMPLE_STUDENTS_LIST = `Class: BS Physics | Semester: 1 | Section: BS.PHY1-A | Session: 2026-2027
+Roll No,Student Name
+BS-PHY-26-101,Hamza Iqbal
+BS-PHY-26-102,Ayesha Siddiqua
+BS-PHY-26-103,Muhammad Bilal
+BS-PHY-26-104,Fatima Zahra`;
+
+export const HodTimetableManagerScreen = ({
+  onBack,
+  onTabChange,
+  activeTab = 'timetable',
+  initialMode = 'timetable',
+}) => {
+  const [managerMode, setManagerMode] = useState(initialMode);
   const [versions, setVersions] = useState([]);
   const [loadingVersions, setLoadingVersions] = useState(true);
   const [selectedFile, setSelectedFile] = useState(null);
@@ -34,6 +47,24 @@ export const HodTimetableManagerScreen = ({ onBack, onTabChange, activeTab = 'ti
   const [importResult, setImportResult] = useState(null);
   const [showManualPaste, setShowManualPaste] = useState(false);
   const [pastedText, setPastedText] = useState('');
+
+  // Student Roster Enrollment State (HOD / Admin)
+  const [sections, setSections] = useState([]);
+  const [loadingSections, setLoadingSections] = useState(false);
+  const [targetSectionId, setTargetSectionId] = useState('');
+  const [studentClass, setStudentClass] = useState('');
+  const [studentSemester, setStudentSemester] = useState('');
+  const [studentSection, setStudentSection] = useState('');
+  const [studentSession, setStudentSession] = useState('2026-2027');
+  const [studentFile, setStudentFile] = useState(null);
+  const [studentPasteText, setStudentPasteText] = useState('');
+  const [showStudentPaste, setShowStudentPaste] = useState(false);
+  const [submittingStudents, setSubmittingStudents] = useState(false);
+  const [studentImportResult, setStudentImportResult] = useState(null);
+
+  useEffect(() => {
+    setManagerMode(initialMode);
+  }, [initialMode]);
 
   const fetchVersions = async () => {
     try {
@@ -60,9 +91,139 @@ export const HodTimetableManagerScreen = ({ onBack, onTabChange, activeTab = 'ti
     }
   };
 
+  const fetchSections = async () => {
+    try {
+      setLoadingSections(true);
+      const res = await api.get('/admin/sections');
+      if (res.data?.success) {
+        setSections(res.data.sections || []);
+      }
+    } catch (_) {
+    } finally {
+      setLoadingSections(false);
+    }
+  };
+
   useEffect(() => {
     fetchVersions();
+    fetchSections();
   }, []);
+
+  const handleSelectSectionChip = (sec) => {
+    try {
+      Haptics.selectionAsync();
+    } catch (_) {}
+    if (!sec) {
+      setTargetSectionId('');
+      setStudentClass('');
+      setStudentSemester('');
+      setStudentSection('');
+      return;
+    }
+    setTargetSectionId(sec.id);
+    setStudentClass(sec.departmentCode ? `BS.${sec.departmentCode}` : '');
+    setStudentSemester(String(sec.semester || '1'));
+    setStudentSection(sec.name || '');
+    setStudentSession(sec.academicYear || '2026-2027');
+  };
+
+  const handlePickStudentFile = async () => {
+    try {
+      try {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      } catch (_) {}
+
+      const result = await DocumentPicker.getDocumentAsync({
+        type: [
+          'text/csv',
+          'text/comma-separated-values',
+          'application/csv',
+          'application/pdf',
+          'application/msword',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'text/plain',
+          '*/*',
+        ],
+        copyToCacheDirectory: true,
+      });
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        setStudentFile(result.assets[0]);
+      }
+    } catch (err) {
+      Alert.alert('File Picker Error', 'Could not open file picker: ' + err.message);
+    }
+  };
+
+  const handleLoadSampleStudents = () => {
+    try {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    } catch (_) {}
+    setStudentPasteText(SAMPLE_STUDENTS_LIST);
+    setShowStudentPaste(true);
+    if (!studentClass) setStudentClass('BS Physics');
+    if (!studentSemester) setStudentSemester('1');
+    if (!studentSection) setStudentSection('BS.PHY1-A');
+  };
+
+  const handleImportStudents = async () => {
+    if (!studentFile && !studentPasteText.trim()) {
+      Alert.alert(
+        'Student File Required',
+        'Please select a Student List file (.csv, .pdf, .doc, .docx, .txt) or paste student Roll Numbers and Names.'
+      );
+      return;
+    }
+
+    setSubmittingStudents(true);
+    setStudentImportResult(null);
+
+    try {
+      const formData = new FormData();
+      if (studentFile) {
+        formData.append('file', {
+          uri: Platform.OS === 'android' ? studentFile.uri : studentFile.uri.replace('file://', ''),
+          name: studentFile.name || 'students.csv',
+          type: studentFile.mimeType || 'application/octet-stream',
+        });
+      }
+      if (targetSectionId) formData.append('targetSectionId', targetSectionId);
+      if (studentClass.trim()) formData.append('className', studentClass.trim());
+      if (studentSemester.trim()) formData.append('semester', studentSemester.trim());
+      if (studentSection.trim()) formData.append('sectionName', studentSection.trim());
+      if (studentSession.trim()) formData.append('session', studentSession.trim());
+      if (studentPasteText.trim()) formData.append('rawText', studentPasteText.trim());
+
+      const res = await api.post('/admin/students/import', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 60000,
+      });
+
+      if (res.data?.success) {
+        try {
+          await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        } catch (_) {}
+
+        setStudentImportResult(res.data);
+        const linkedCount = res.data.linkedSections?.[0]?.activeTimetableSlots ?? 0;
+        Alert.alert(
+          'Students Added to Classes!',
+          `${res.data.enrolledCount} students enrolled into ${res.data.resolvedSection} (Semester ${res.data.resolvedSemester}, ${res.data.resolvedSession}).\n\n` +
+            `Automatically synced with ${linkedCount} active timetable class slots!`
+        );
+        setStudentFile(null);
+        setStudentPasteText('');
+        fetchSections();
+      }
+    } catch (err) {
+      try {
+        await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      } catch (_) {}
+      Alert.alert('Student Import Failed', err.response?.data?.message || err.message);
+    } finally {
+      setSubmittingStudents(false);
+    }
+  };
 
   const handlePickDocument = async () => {
     try {
@@ -196,13 +357,275 @@ export const HodTimetableManagerScreen = ({ onBack, onTabChange, activeTab = 'ti
       {/* Green Header */}
       <View style={styles.header}>
         <Text style={styles.headerSub}>Department Administration</Text>
-        <Text style={styles.headerTitle}>Timetable engine &amp; versions</Text>
-        <Text style={styles.headerNote}>
-          Upload timetable file (PDF, CSV, DOC) to update all teacher schedules and safely archive past data.
+        <Text style={styles.headerTitle}>
+          {managerMode === 'students' ? 'Class student enrollment' : 'Timetable engine & versions'}
         </Text>
+        <Text style={styles.headerNote}>
+          {managerMode === 'students'
+            ? 'Upload student lists (CSV, PDF, DOC) with Class, Semester & Section — automatically synced to teacher rosters.'
+            : 'Upload timetable file (PDF, CSV, DOC) to update all teacher schedules and safely archive past data.'}
+        </Text>
+
+        {/* Segmented Switcher: Timetable vs Add Students */}
+        <View style={styles.modeSwitchBar}>
+          <TouchableOpacity
+            style={[styles.modeTab, managerMode === 'timetable' && styles.modeTabActive]}
+            onPress={() => setManagerMode('timetable')}
+            activeOpacity={0.85}
+          >
+            <Ionicons
+              name="layers-outline"
+              size={15}
+              color={managerMode === 'timetable' ? '#0a4d36' : 'rgba(255,255,255,0.85)'}
+              style={{ marginRight: 6 }}
+            />
+            <Text style={[styles.modeTabText, managerMode === 'timetable' && styles.modeTabTextActive]}>
+              Timetable Upload
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.modeTab, managerMode === 'students' && styles.modeTabActive]}
+            onPress={() => setManagerMode('students')}
+            activeOpacity={0.85}
+          >
+            <Ionicons
+              name="school-outline"
+              size={15}
+              color={managerMode === 'students' ? '#0a4d36' : 'rgba(255,255,255,0.85)'}
+              style={{ marginRight: 6 }}
+            />
+            <Text style={[styles.modeTabText, managerMode === 'students' && styles.modeTabTextActive]}>
+              Add Class Students
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView style={styles.body} contentContainerStyle={styles.scrollPadding}>
+        {managerMode === 'students' ? (
+          <>
+            {/* Active Timetable Classes Quick-Link Card */}
+            <View style={styles.versionCard}>
+              <View style={styles.versionCardHeader}>
+                <Ionicons name="link-outline" size={18} color="#0a4d36" style={{ marginRight: 6 }} />
+                <Text style={styles.versionCardTitle}>Target Timetable Class / Section</Text>
+              </View>
+              <Text style={styles.versionCardSub}>
+                Select an existing timetable section below OR leave on Auto-Detect if Class, Semester &amp; Section are written at the top of your file.
+              </Text>
+
+              {loadingSections ? (
+                <ActivityIndicator color="#0a4d36" style={{ marginVertical: 8 }} />
+              ) : (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 4 }}>
+                  <TouchableOpacity
+                    style={[styles.sectionChip, !targetSectionId && styles.sectionChipActive]}
+                    onPress={() => handleSelectSectionChip(null)}
+                  >
+                    <Text style={[styles.sectionChipText, !targetSectionId && styles.sectionChipTextActive]}>
+                      ✨ Auto-Detect / Custom
+                    </Text>
+                  </TouchableOpacity>
+
+                  {sections.map((sec) => {
+                    const selected = targetSectionId === sec.id;
+                    return (
+                      <TouchableOpacity
+                        key={sec.id}
+                        style={[styles.sectionChip, selected && styles.sectionChipActive]}
+                        onPress={() => handleSelectSectionChip(sec)}
+                      >
+                        <Text style={[styles.sectionChipText, selected && styles.sectionChipTextActive]}>
+                          {sec.name} · {sec.studentCount} students ({sec.activeSlotsCount} classes)
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              )}
+            </View>
+
+            {/* Student File Upload & Metadata Card */}
+            <View style={styles.importCard}>
+              <View style={styles.importHeaderRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.importTitle}>Upload Class Student List</Text>
+                  <Text style={styles.importSub}>
+                    CSV, PDF, Word (.doc/.docx), or Text file with Roll No &amp; Name.
+                  </Text>
+                </View>
+
+                <TouchableOpacity style={styles.sampleBtn} onPress={handleLoadSampleStudents} activeOpacity={0.8}>
+                  <Ionicons name="clipboard-outline" size={13} color="#0a4d36" style={{ marginRight: 4 }} />
+                  <Text style={styles.sampleBtnText}>Sample</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Class, Semester, Section, Session Header Inputs */}
+              <View style={styles.versionInputsRow}>
+                <View style={{ flex: 1.4, marginRight: 8 }}>
+                  <Text style={styles.inputLabel}>Class / Program</Text>
+                  <TextInput
+                    style={styles.textInputSmall}
+                    value={studentClass}
+                    onChangeText={(t) => {
+                      setStudentClass(t);
+                      setTargetSectionId('');
+                    }}
+                    placeholder="BS Physics / BSCS"
+                    placeholderTextColor="#94a3b8"
+                  />
+                </View>
+                <View style={{ flex: 0.8 }}>
+                  <Text style={styles.inputLabel}>Semester</Text>
+                  <TextInput
+                    style={styles.textInputSmall}
+                    value={studentSemester}
+                    onChangeText={(t) => {
+                      setStudentSemester(t);
+                      setTargetSectionId('');
+                    }}
+                    placeholder="1"
+                    keyboardType="numeric"
+                    placeholderTextColor="#94a3b8"
+                  />
+                </View>
+              </View>
+
+              <View style={styles.versionInputsRow}>
+                <View style={{ flex: 1.2, marginRight: 8 }}>
+                  <Text style={styles.inputLabel}>Section (e.g. A or BS.PHY1-A)</Text>
+                  <TextInput
+                    style={styles.textInputSmall}
+                    value={studentSection}
+                    onChangeText={(t) => {
+                      setStudentSection(t);
+                      setTargetSectionId('');
+                    }}
+                    placeholder="BS.PHY1-A"
+                    placeholderTextColor="#94a3b8"
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.inputLabel}>Session</Text>
+                  <TextInput
+                    style={styles.textInputSmall}
+                    value={studentSession}
+                    onChangeText={setStudentSession}
+                    placeholder="2026-2027"
+                    placeholderTextColor="#94a3b8"
+                  />
+                </View>
+              </View>
+
+              {/* Student File Picker */}
+              {!studentFile ? (
+                <TouchableOpacity
+                  style={styles.dropZone}
+                  onPress={handlePickStudentFile}
+                  activeOpacity={0.82}
+                >
+                  <View style={styles.dropZoneIconWrap}>
+                    <Ionicons name="people-circle-outline" size={34} color="#0a4d36" />
+                  </View>
+                  <Text style={styles.dropZoneTitle}>Select Student List File</Text>
+                  <Text style={styles.dropZoneSub}>
+                    Tap to upload .csv, .pdf, .doc, .docx, or .txt containing Roll No &amp; Student Name
+                  </Text>
+                  <View style={styles.browsePill}>
+                    <Ionicons name="folder-open-outline" size={15} color="#0a4d36" style={{ marginRight: 6 }} />
+                    <Text style={styles.browsePillText}>Browse Student File</Text>
+                  </View>
+                </TouchableOpacity>
+              ) : (
+                <View style={styles.selectedFileCard}>
+                  <View style={styles.fileIconBox}>
+                    <Ionicons name={getFileIcon(studentFile.name)} size={28} color="#0a4d36" />
+                  </View>
+                  <View style={{ flex: 1, marginLeft: 12 }}>
+                    <Text style={styles.selectedFileName} numberOfLines={1}>
+                      {studentFile.name}
+                    </Text>
+                    <View style={styles.fileMetaRow}>
+                      <View style={styles.fileExtBadge}>
+                        <Text style={styles.fileExtBadgeText}>
+                          {(studentFile.name.split('.').pop() || 'FILE').toUpperCase()}
+                        </Text>
+                      </View>
+                      <Text style={styles.fileSizeText}>{formatFileSize(studentFile.size)}</Text>
+                      <View style={styles.readyBadge}>
+                        <Ionicons name="checkmark-circle" size={13} color="#059669" style={{ marginRight: 3 }} />
+                        <Text style={styles.readyBadgeText}>Ready</Text>
+                      </View>
+                    </View>
+                  </View>
+                  <TouchableOpacity style={styles.changeFileBtn} onPress={() => setStudentFile(null)}>
+                    <Ionicons name="close-circle" size={22} color="#94a3b8" />
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              {/* Optional Collapsible Manual Student Paste */}
+              <TouchableOpacity
+                style={styles.togglePasteRow}
+                onPress={() => setShowStudentPaste(!showStudentPaste)}
+                activeOpacity={0.7}
+              >
+                <Ionicons
+                  name={showStudentPaste ? 'chevron-up' : 'chevron-down'}
+                  size={15}
+                  color="#64748b"
+                  style={{ marginRight: 6 }}
+                />
+                <Text style={styles.togglePasteText}>
+                  {showStudentPaste ? 'Hide manual student paste' : 'Or paste Roll No & Student Names manually'}
+                </Text>
+              </TouchableOpacity>
+
+              {showStudentPaste && (
+                <View style={{ marginTop: 6 }}>
+                  <TextInput
+                    style={styles.pasteTextArea}
+                    value={studentPasteText}
+                    onChangeText={setStudentPasteText}
+                    placeholder={SAMPLE_STUDENTS_LIST}
+                    placeholderTextColor="#94a3b8"
+                    multiline
+                    numberOfLines={6}
+                  />
+                </View>
+              )}
+
+              <TouchableOpacity
+                style={[
+                  styles.implementBtn,
+                  !studentFile && !studentPasteText.trim() && styles.implementBtnDisabled,
+                ]}
+                onPress={handleImportStudents}
+                disabled={submittingStudents || (!studentFile && !studentPasteText.trim())}
+                activeOpacity={0.88}
+              >
+                {submittingStudents ? (
+                  <ActivityIndicator color="#0a4d36" size="small" />
+                ) : (
+                  <>
+                    <Ionicons name="person-add-outline" size={18} color="#0a4d36" style={{ marginRight: 8 }} />
+                    <Text style={styles.implementBtnText}>Upload &amp; Add Students to Classes</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+
+              {studentImportResult && (
+                <View style={styles.resultBox}>
+                  <Ionicons name="checkmark-circle" size={18} color="#059669" style={{ marginRight: 6 }} />
+                  <Text style={styles.resultText}>{studentImportResult.message}</Text>
+                </View>
+              )}
+            </View>
+          </>
+        ) : (
+          <>
         {/* Version History & Distinction Card */}
         <View style={styles.versionCard}>
           <View style={styles.versionCardHeader}>
@@ -418,6 +841,8 @@ export const HodTimetableManagerScreen = ({ onBack, onTabChange, activeTab = 'ti
             </View>
           )}
         </View>
+          </>
+        )}
       </ScrollView>
 
       {/* HOD Bottom Navigation Bar */}
@@ -498,6 +923,54 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: 'rgba(255, 255, 255, 0.82)',
     lineHeight: 16,
+  },
+  modeSwitchBar: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderRadius: 12,
+    padding: 4,
+    marginTop: 12,
+  },
+  modeTab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 8,
+    borderRadius: 9,
+  },
+  modeTabActive: {
+    backgroundColor: '#f2b737',
+  },
+  modeTabText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: 'rgba(255, 255, 255, 0.88)',
+  },
+  modeTabTextActive: {
+    color: '#0a4d36',
+  },
+  sectionChip: {
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 20,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    marginRight: 8,
+  },
+  sectionChipActive: {
+    backgroundColor: '#e6f7ef',
+    borderColor: '#0a4d36',
+  },
+  sectionChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  sectionChipTextActive: {
+    color: '#0a4d36',
+    fontWeight: '700',
   },
   body: {
     flex: 1,

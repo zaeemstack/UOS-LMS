@@ -495,6 +495,7 @@ import {
 } from '../services/bulkImportService.js';
 import { importTimetableFromPdf } from '../services/pdfImportService.js';
 import { importTimetableFromWord } from '../services/wordImportService.js';
+import { importStudentsUniversal } from '../services/studentImportService.js';
 
 export const handleBulkImport = async (req, res) => {
   if (!req.file) {
@@ -514,7 +515,16 @@ export const handleBulkImport = async (req, res) => {
     if (type === 'teachers') {
       result = await importTeachersFromCsv(filePath);
     } else if (type === 'students') {
-      result = await importStudentsFromCsv(filePath);
+      result = await importStudentsUniversal({
+        filePath,
+        originalName: req.file.originalname,
+        rawText: req.body?.rawText || '',
+        targetSectionId: req.body?.targetSectionId || '',
+        className: req.body?.className || '',
+        sectionName: req.body?.sectionName || '',
+        semester: req.body?.semester || null,
+        session: req.body?.session || '',
+      });
     } else if (type === 'timetable') {
       // Snapshot previously active slot IDs so a failed upload never wipes the live schedule
       const prevActiveSlots = await prisma.timetableSlot.findMany({
@@ -1479,6 +1489,114 @@ export const getTimetableVersions = async (req, res) => {
   } catch (err) {
     console.error('Error fetching timetable versions:', err);
     res.status(500).json({ success: false, message: 'Failed to fetch timetable versions.' });
+  }
+};
+
+/**
+ * HOD / Admin: List Sections with Student Count & Active Timetable Class Count
+ */
+export const getAdminSections = async (req, res) => {
+  try {
+    const whereClause = {};
+    if (req.user.role === 'HOD' && req.user.departmentId) {
+      whereClause.OR = [
+        { departmentId: req.user.departmentId },
+        { slots: { some: { isActive: true } } },
+      ];
+    }
+
+    const sections = await prisma.section.findMany({
+      where: whereClause,
+      include: {
+        department: { select: { id: true, name: true, code: true } },
+        _count: {
+          select: {
+            students: true,
+            slots: { where: { isActive: true } },
+          },
+        },
+      },
+      orderBy: [{ semester: 'asc' }, { name: 'asc' }],
+    });
+
+    // Prioritize sections that belong to active timetable slots
+    const sorted = [...sections].sort((a, b) => (b._count?.slots || 0) - (a._count?.slots || 0));
+
+    res.json({
+      success: true,
+      sections: sorted.map((s) => ({
+        id: s.id,
+        name: s.name,
+        semester: s.semester,
+        academicYear: s.academicYear,
+        departmentCode: s.department?.code || 'CS',
+        departmentName: s.department?.name || 'Department',
+        studentCount: s._count?.students || 0,
+        activeSlotsCount: s._count?.slots || 0,
+      })),
+    });
+  } catch (err) {
+    console.error('Error fetching admin sections:', err);
+    res.status(500).json({ success: false, message: 'Failed to fetch sections.' });
+  }
+};
+
+/**
+ * HOD / Admin: Upload Student Roster (CSV, PDF, Word, TXT, or pasted text)
+ * Automatically detects/applies Class, Section, Semester and binds students to active Timetable Classes.
+ */
+export const importStudentsByAdmin = async (req, res) => {
+  const tempFilePath = req.file?.path || null;
+  try {
+    const {
+      targetSectionId = '',
+      className = '',
+      sectionName = '',
+      semester = '',
+      session = '',
+      rawText = '',
+    } = req.body || {};
+
+    if (!tempFilePath && !rawText.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please select a CSV, PDF, Word, or Text student list file (or paste student records).',
+      });
+    }
+
+    const result = await importStudentsUniversal({
+      filePath: tempFilePath,
+      originalName: req.file?.originalname || '',
+      rawText: rawText.trim(),
+      targetSectionId: targetSectionId.trim(),
+      className: className.trim(),
+      sectionName: sectionName.trim(),
+      semester: semester ? parseInt(semester, 10) : null,
+      session: session.trim(),
+    });
+
+    if (tempFilePath) {
+      try {
+        fs.unlinkSync(tempFilePath);
+      } catch (_) {}
+    }
+
+    res.json({
+      success: true,
+      message: `${result.enrolledCount} students enrolled into ${result.resolvedSection} (Sem ${result.resolvedSemester}, ${result.resolvedSession})! All timetable classes for this section now include these students.`,
+      ...result,
+    });
+  } catch (err) {
+    if (tempFilePath) {
+      try {
+        fs.unlinkSync(tempFilePath);
+      } catch (_) {}
+    }
+    console.error('Error in importStudentsByAdmin:', err);
+    res.status(400).json({
+      success: false,
+      message: err.message || 'Failed to import students.',
+    });
   }
 };
 

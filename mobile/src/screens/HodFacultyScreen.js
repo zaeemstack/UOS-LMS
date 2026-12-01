@@ -211,8 +211,27 @@ export const HodFacultyScreen = ({ onBack, onTabChange, activeTab = 'faculty' })
       {/* Main List Body */}
       <View style={styles.body}>
         <View style={styles.listHeaderRow}>
-          <Text style={styles.listTitle}>Faculty Members ({filteredTeachers.length})</Text>
-          <Text style={styles.listSubText}>Department of Physics &amp; CS</Text>
+          <View>
+            <Text style={styles.listTitle}>Faculty Members ({filteredTeachers.length})</Text>
+            <Text style={styles.listSubText}>Department of Physics &amp; CS</Text>
+          </View>
+          <TouchableOpacity
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              backgroundColor: '#e6f7ef',
+              borderWidth: 1,
+              borderColor: '#86efac',
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              borderRadius: 10,
+            }}
+            onPress={() => onTabChange && onTabChange('students')}
+            activeOpacity={0.85}
+          >
+            <Ionicons name="person-add-outline" size={14} color="#0a4d36" style={{ marginRight: 5 }} />
+            <Text style={{ fontSize: 12, fontWeight: '700', color: '#0a4d36' }}>Add Students</Text>
+          </TouchableOpacity>
         </View>
 
         {loading ? (

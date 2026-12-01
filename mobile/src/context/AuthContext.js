@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Network from 'expo-network';
-import api, { DEFAULT_API_URL } from '../api/client';
+import api, { DEFAULT_API_URL, getDetectedApiUrl } from '../api/client';
 
 const AuthContext = createContext(null);
 
@@ -17,10 +17,15 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     const bootstrap = async () => {
       try {
-        const savedUrl = await AsyncStorage.getItem('uos_server_url');
+        const isPinned = await AsyncStorage.getItem('uos_server_url_pinned');
+        const savedUrl = isPinned === 'true' ? await AsyncStorage.getItem('uos_server_url') : null;
         if (savedUrl) {
           setServerUrlState(savedUrl);
           api.defaults.baseURL = savedUrl;
+        } else {
+          const detected = getDetectedApiUrl();
+          setServerUrlState(detected);
+          api.defaults.baseURL = detected;
         }
 
         const savedToken = await AsyncStorage.getItem('uos_token');
@@ -95,9 +100,15 @@ export const AuthProvider = ({ children }) => {
     delete api.defaults.headers.common['Authorization'];
   };
 
-  const updateServerUrl = async (newUrl) => {
+  const updateServerUrl = async (newUrl, isManual = true) => {
     const formatted = newUrl.endsWith('/api') ? newUrl : `${newUrl.replace(/\/$/, '')}/api`;
-    await AsyncStorage.setItem('uos_server_url', formatted);
+    if (isManual) {
+      await AsyncStorage.setItem('uos_server_url', formatted);
+      await AsyncStorage.setItem('uos_server_url_pinned', 'true');
+    } else {
+      await AsyncStorage.removeItem('uos_server_url');
+      await AsyncStorage.removeItem('uos_server_url_pinned');
+    }
     setServerUrlState(formatted);
     api.defaults.baseURL = formatted;
     checkCampusStatus();

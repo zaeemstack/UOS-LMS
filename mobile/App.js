@@ -22,10 +22,12 @@ function MainNavigator() {
 
   // Navigation tab state (defaults to 'hod_classes' for HOD, 'home' for teacher)
   const [activeTab, setActiveTab] = useState(isHodOrAdmin ? 'hod_classes' : 'home');
+  const [timetableSubMode, setTimetableSubMode] = useState('timetable');
 
   useEffect(() => {
     setSelectedSlotId(null);
     setActiveTab(user?.role === 'HOD' || user?.role === 'ADMIN' ? 'hod_classes' : 'home');
+    setTimetableSubMode('timetable');
   }, [user?.id, user?.role]);
 
   if (loading) {
@@ -83,18 +85,30 @@ function MainNavigator() {
         <HodFacultyScreen
           onBack={() => setActiveTab('hod_classes')}
           activeTab="faculty"
-          onTabChange={(tab) => setActiveTab(tab)}
+          onTabChange={(tab) => {
+            if (tab === 'students') {
+              setTimetableSubMode('students');
+              setActiveTab('timetable');
+            } else {
+              setTimetableSubMode('timetable');
+              setActiveTab(tab);
+            }
+          }}
         />
       );
     }
 
-    // Tab 4: Timetable Engine, Paste/Import, Teacher Auto-Update & Versioning
+    // Tab 4: Timetable Engine & Student Enrollment
     if (activeTab === 'timetable') {
       return (
         <HodTimetableManagerScreen
           onBack={() => setActiveTab('hod_classes')}
           activeTab="timetable"
-          onTabChange={(tab) => setActiveTab(tab)}
+          initialMode={timetableSubMode}
+          onTabChange={(tab) => {
+            setTimetableSubMode('timetable');
+            setActiveTab(tab);
+          }}
         />
       );
     }

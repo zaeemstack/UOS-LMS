@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   StyleSheet,
   View,
@@ -30,6 +30,10 @@ export const LoginScreen = () => {
   const [showConfig, setShowConfig] = useState(false);
   const [customIp, setCustomIp] = useState(serverUrl);
 
+  useEffect(() => {
+    setCustomIp(serverUrl);
+  }, [serverUrl]);
+
   const handleLogin = async (overrideEmail, overridePass) => {
     const loginUser = (overrideEmail || email).trim();
     const loginPass = overridePass || password;
@@ -46,7 +50,12 @@ export const LoginScreen = () => {
     setLoading(false);
 
     if (!res.success) {
-      setError(res.message);
+      const msg = res.message || 'Login failed';
+      if (/network error|timeout|econnrefused/i.test(msg)) {
+        setError(`${msg} — Backend unreachable at ${serverUrl}. Ensure "npm start" is running in backend and phone + PC are on the same Wi-Fi.`);
+      } else {
+        setError(msg);
+      }
       try {
         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       } catch (_) {}
@@ -289,12 +298,12 @@ export const LoginScreen = () => {
                 style={[styles.saveServerBtn, { backgroundColor: '#f2b737', marginTop: 8 }]}
                 onPress={() => {
                   setCustomIp(DEFAULT_API_URL);
-                  updateServerUrl(DEFAULT_API_URL);
-                  Alert.alert('Server Reset', `Updated to default: ${DEFAULT_API_URL}`);
+                  updateServerUrl(DEFAULT_API_URL, false);
+                  Alert.alert('Server Reset', `Auto-detected server: ${DEFAULT_API_URL}`);
                 }}
               >
                 <Text style={[styles.saveServerBtnText, { color: '#0a4d36' }]}>
-                  🔄 Reset to Current PC IP (172.200.63.13)
+                  🔄 Auto-Detect PC IP ({DEFAULT_API_URL.replace(/^https?:\/\//, '').replace('/api', '')})
                 </Text>
               </TouchableOpacity>
             </View>

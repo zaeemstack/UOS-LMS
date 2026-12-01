@@ -5,6 +5,7 @@ import { evaluateSlotStatus, timeStringToMinutes } from '../services/lockEngineS
 import { isIpInCampusSubnet, isIpInRoomSubnet } from '../utils/ipUtils.js';
 import { broadcastAttendanceSubmission } from '../services/websocketService.js';
 import emailService from '../services/emailService.js';
+import { importStudentsUniversal } from '../services/studentImportService.js';
 
 /**
  * Dual Attendance Submission Controller:
@@ -467,174 +468,44 @@ function parseCsvStudents(content) {
  * and attaches them to the current timetable slot roster.
  */
 export const importStudentsForClass = async (req, res) => {
-  let tempFilePath = null;
+  const tempFilePath = req.file?.path || null;
   try {
-    const { slotId, sectionName: bodySection, session: bodySession, className: bodyClass, rawText } = req.body;
+    const { slotId, sectionName: bodySection, session: bodySession, className: bodyClass, semester, rawText } = req.body;
 
-    let content = '';
-    if (req.file) {
-      tempFilePath = req.file.path;
-      content = fs.readFileSync(tempFilePath, 'utf8');
-    } else if (rawText) {
-      content = rawText;
-    }
-
-    if (!content.trim() && !Array.isArray(req.body.students)) {
+    if (!tempFilePath && (!rawText || !rawText.trim()) && !Array.isArray(req.body.students)) {
       return res.status(400).json({
         success: false,
-        message: 'Please select a student list file (.csv / .txt) or provide student data.',
+        message: 'Please select a student list file (.csv, .pdf, .doc, .docx, .txt) or provide student data.',
       });
     }
 
-    // 1. If slotId provided, get slot information for defaults
-    let slot = null;
-    if (slotId) {
-      slot = await prisma.timetableSlot.findUnique({
-        where: { id: slotId },
-        include: {
-          course: { include: { department: true } },
-          section: true,
-        },
-      });
-    }
-
-    // 2. Parse student entries
-    let parsedRows = [];
     if (Array.isArray(req.body.students)) {
-      parsedRows = req.body.students;
-    } else {
-      parsedRows = parseCsvStudents(content);
-    }
-
-    if (parsedRows.length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: 'No student records detected. Please ensure file contains Roll Number and Full Name.',
+      const lines = ['Roll No,Student Name', ...req.body.students.map((s) => `${s.rollNumber || s.roll || ''},${s.fullName || s.name || ''}`)].join('\n');
+      const result = await importStudentsUniversal({
+        rawText: lines,
+        slotId: slotId || '',
+        className: bodyClass || '',
+        sectionName: bodySection || '',
+        semester: semester ? parseInt(semester, 10) : null,
+        session: bodySession || '',
+      });
+      return res.json({
+        success: true,
+        message: `Successfully enrolled ${result.enrolledCount} students into ${result.resolvedSection} (${result.resolvedSession})!`,
+        ...result,
       });
     }
 
-    const defaultPassword = await bcrypt.hash('password123', 10);
-
-    // Pre-cache departments and sections
-    const [depts, sections] = await Promise.all([
-      prisma.department.findMany(),
-      prisma.section.findMany(),
-    ]);
-
-    const deptMap = new Map(depts.map((d) => [d.code.toUpperCase(), d]));
-    const sectionMap = new Map(sections.map((s) => [`${s.name.toUpperCase()}_${s.academicYear}`, s]));
-
-    const defaultDept =
-      slot?.course?.department ||
-      depts[0] ||
-      (await prisma.department.create({ data: { name: 'Department of Computer Science', code: 'CS' } }));
-    const defaultSectionName = (bodySection?.trim() || slot?.section?.name || 'BSCS-6A').toUpperCase();
-    const defaultAcademicYear = bodySession?.trim() || slot?.section?.academicYear || '2025-2026';
-
-    let enrolledCount = 0;
-    const errors = [];
-    const enrolledStudents = [];
-
-    for (const row of parsedRows) {
-      try {
-        const rollNumber = (row.rollNumber || row.roll_no || row.roll || row.id || '').trim().toUpperCase();
-        const fullName = (row.fullName || row.name || row.studentName || row.student_name || '').trim();
-
-        if (!rollNumber || !fullName) continue;
-
-        const secName = (row.sectionName || row.section || defaultSectionName).trim().toUpperCase();
-        const academicYear = (row.session || row.academicYear || defaultAcademicYear).trim();
-        const deptCode = (row.className || row.class || row.departmentCode || defaultDept.code || 'CS').toUpperCase().trim();
-        const email = (
-          row.email || `${rollNumber.toLowerCase().replace(/[^a-z0-9]/g, '')}@student.uos.edu.pk`
-        ).toLowerCase().trim();
-
-        // 1. Resolve Department
-        let dept = deptMap.get(deptCode);
-        if (!dept) {
-          dept = await prisma.department.create({
-            data: { name: `Department of ${deptCode}`, code: deptCode },
-          });
-          deptMap.set(deptCode, dept);
-        }
-
-        // 2. Resolve Section
-        const secKey = `${secName}_${academicYear}`;
-        let section = sectionMap.get(secKey);
-        if (!section) {
-          section = await prisma.section.create({
-            data: {
-              name: secName,
-              semester: 1,
-              academicYear,
-              departmentId: dept.id,
-            },
-          });
-          sectionMap.set(secKey, section);
-        }
-
-        // 3. Upsert Student User
-        const studentUser = await prisma.user.upsert({
-          where: { email },
-          update: {
-            fullName,
-            employeeOrRollId: rollNumber,
-            departmentId: dept.id,
-          },
-          create: {
-            email,
-            passwordHash: defaultPassword,
-            fullName,
-            employeeOrRollId: rollNumber,
-            role: 'STUDENT',
-            departmentId: dept.id,
-          },
-        });
-
-        // 4. Enroll in Section via StudentSection
-        await prisma.studentSection.upsert({
-          where: {
-            studentId_sectionId: {
-              studentId: studentUser.id,
-              sectionId: section.id,
-            },
-          },
-          update: {},
-          create: {
-            studentId: studentUser.id,
-            sectionId: section.id,
-          },
-        });
-
-        // 5. If called from a class slot, ensure enrollment in slot's section so roster updates immediately
-        if (slot && slot.sectionId !== section.id) {
-          await prisma.studentSection.upsert({
-            where: {
-              studentId_sectionId: {
-                studentId: studentUser.id,
-                sectionId: slot.sectionId,
-              },
-            },
-            update: {},
-            create: {
-              studentId: studentUser.id,
-              sectionId: slot.sectionId,
-            },
-          });
-        }
-
-        enrolledCount++;
-        enrolledStudents.push({
-          id: studentUser.id,
-          rollNumber,
-          fullName,
-          section: secName,
-          session: academicYear,
-        });
-      } catch (rowErr) {
-        errors.push({ row, error: rowErr.message });
-      }
-    }
+    const result = await importStudentsUniversal({
+      filePath: tempFilePath,
+      originalName: req.file?.originalname || '',
+      rawText: rawText || '',
+      slotId: slotId || '',
+      className: bodyClass || '',
+      sectionName: bodySection || '',
+      semester: semester ? parseInt(semester, 10) : null,
+      session: bodySession || '',
+    });
 
     if (tempFilePath) {
       try {
@@ -644,11 +515,8 @@ export const importStudentsForClass = async (req, res) => {
 
     res.json({
       success: true,
-      message: `Successfully enrolled ${enrolledCount} students into ${defaultSectionName} (${defaultAcademicYear})!`,
-      enrolledCount,
-      sectionName: defaultSectionName,
-      session: defaultAcademicYear,
-      errors: errors.length > 0 ? errors.slice(0, 10) : undefined,
+      message: `Successfully enrolled ${result.enrolledCount} students into ${result.resolvedSection} (${result.resolvedSession})!`,
+      ...result,
     });
   } catch (err) {
     if (tempFilePath) {
@@ -657,7 +525,7 @@ export const importStudentsForClass = async (req, res) => {
       } catch (_) {}
     }
     console.error('Error in importStudentsForClass:', err);
-    res.status(500).json({ success: false, message: 'Failed to import student roster: ' + err.message });
+    res.status(400).json({ success: false, message: err.message || 'Failed to import student roster.' });
   }
 };
 
