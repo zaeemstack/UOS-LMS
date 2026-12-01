@@ -128,3 +128,12 @@ export function broadcastAttendanceSubmission(sessionData) {
     });
   }
 }
+
+export function broadcastTimetableUpdated(meta = {}) {
+  if (ioInstance) {
+    ioInstance.emit('TIMETABLE_UPDATED', {
+      ...meta,
+      timestamp: new Date().toISOString(),
+    });
+  }
+}

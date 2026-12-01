@@ -2,6 +2,10 @@ import fs from 'fs';
 import csv from 'csv-parser';
 import bcrypt from 'bcryptjs';
 import prisma from '../config/db.js';
+import {
+  buildTeacherLookupIndex,
+  resolveOrCreateTeacher,
+} from '../utils/teacherMatcher.js';
 
 /**
  * Pre-computes a password hash once in memory to avoid hashing 100,000 times.
@@ -223,12 +227,12 @@ export async function importTimetableFromCsv(filePath, versionName = 'v2.0') {
           const errors = [];
 
           // 1. Pre-cache reference data for instant lookup
-          const [depts, courses, sections, rooms, teachers] = await Promise.all([
+          const [depts, courses, sections, rooms, teacherIndex] = await Promise.all([
             prisma.department.findMany(),
             prisma.course.findMany(),
             prisma.section.findMany(),
             prisma.room.findMany(),
-            prisma.user.findMany({ where: { role: 'TEACHER' } }),
+            buildTeacherLookupIndex(),
           ]);
 
           const deptMap = new Map(depts.map((d) => [d.code.toUpperCase(), d.id]));
@@ -236,36 +240,33 @@ export async function importTimetableFromCsv(filePath, versionName = 'v2.0') {
           const sectionMap = new Map(sections.map((s) => [`${s.name.toUpperCase()}_${s.academicYear}`, s.id]));
           const roomMap = new Map(rooms.map((r) => [r.roomNumber.toUpperCase(), r.id]));
 
-          // Build teacher lookup maps: by email, by employeeId, and by normalized name
-          const teacherEmailMap = new Map();
-          const teacherIdMap = new Map();
-          const teacherNameMap = new Map();
-
-          teachers.forEach((t) => {
-            if (t.email) teacherEmailMap.set(t.email.toLowerCase().trim(), t);
-            if (t.employeeOrRollId) teacherIdMap.set(t.employeeOrRollId.toUpperCase().trim(), t);
-            if (t.fullName) teacherNameMap.set(t.fullName.toLowerCase().replace(/[^a-z0-9]/g, ''), t);
-          });
-
-          // Default fallback department (CS)
-          const defaultDeptId = depts[0]?.id || (await prisma.department.create({ data: { name: 'Department of Computer Science', code: 'CS' } })).id;
+          const getCsvCol = (row, keys) => {
+            for (const k of Object.keys(row)) {
+              const norm = k.toLowerCase().replace(/[^a-z0-9]/g, '');
+              if (keys.includes(norm)) {
+                const val = row[k];
+                if (val !== undefined && val !== null && String(val).trim()) return String(val).trim();
+              }
+            }
+            return '';
+          };
 
           for (const row of rows) {
             try {
-              const day = (row.dayOfWeek || row.day || 'MONDAY').toUpperCase().trim();
-              const startTime = row.startTime?.trim();
-              const endTime = row.endTime?.trim();
-              const courseCode = (row.courseCode || row.subjectCode || row.subject || 'CS-101').trim().toUpperCase();
-              const courseTitle = (row.courseTitle || row.subjectTitle || row.subjectName || courseCode).trim();
-              const sectionName = (row.sectionName || row.section || 'BSCS-1A').trim().toUpperCase();
-              const semester = parseInt(row.semester || '1', 10) || 1;
-              const academicYear = (row.academicYear || '2025-2026').trim();
-              const deptCode = (row.departmentCode || row.dept || 'CS').toUpperCase().trim();
-              const teacherName = (row.teacherName || row.teacher || row.instructorName || '').trim();
-              const teacherEmail = (row.teacherEmail || row.email || '').toLowerCase().trim();
-              const teacherIdCode = (row.teacherEmployeeId || row.employeeId || '').toUpperCase().trim();
-              const roomNumber = (row.roomNumber || row.classroom || row.room || 'LH-01').trim().toUpperCase();
-              const building = (row.building || 'Academic Block').trim();
+              const day = (getCsvCol(row, ['dayofweek', 'day']) || 'MONDAY').toUpperCase();
+              const startTime = getCsvCol(row, ['starttime', 'start', 'from']);
+              const endTime = getCsvCol(row, ['endtime', 'end', 'to']);
+              const courseCode = (getCsvCol(row, ['coursecode', 'subjectcode', 'course', 'subject']) || 'CS-101').toUpperCase();
+              const courseTitle = getCsvCol(row, ['coursetitle', 'subjecttitle', 'subjectname', 'title']) || courseCode;
+              const sectionName = (getCsvCol(row, ['sectionname', 'section', 'class']) || 'BSCS-1A').toUpperCase();
+              const semester = parseInt(getCsvCol(row, ['semester', 'sem']) || '1', 10) || 1;
+              const academicYear = getCsvCol(row, ['academicyear', 'session', 'year']) || '2025-2026';
+              const deptCode = (getCsvCol(row, ['departmentcode', 'deptcode', 'dept', 'department']) || 'CS').toUpperCase();
+              const teacherName = getCsvCol(row, ['teachername', 'teacher', 'instructorname', 'instructor', 'faculty']);
+              const teacherEmail = getCsvCol(row, ['teacheremail', 'email']).toLowerCase();
+              const teacherIdCode = getCsvCol(row, ['teacheremployeeid', 'employeeid', 'empid']).toUpperCase();
+              const roomNumber = (getCsvCol(row, ['roomnumber', 'classroom', 'room']) || 'LH-01').toUpperCase();
+              const building = getCsvCol(row, ['building', 'block']) || 'Academic Block';
 
               if (!day || !startTime || !endTime || !sectionName || (!teacherName && !teacherEmail && !teacherIdCode)) {
                 continue;
@@ -312,38 +313,15 @@ export async function importTimetableFromCsv(filePath, versionName = 'v2.0') {
                 roomId = newRoom.id;
               }
 
-              // 4. Resolve Teacher by Email -> Employee ID -> Normalized Name -> Auto-create
-              let teacher = null;
-              if (teacherEmail) teacher = teacherEmailMap.get(teacherEmail);
-              if (!teacher && teacherIdCode) teacher = teacherIdMap.get(teacherIdCode);
-              if (!teacher && teacherName) {
-                const normalizedKey = teacherName.toLowerCase().replace(/[^a-z0-9]/g, '');
-                teacher = teacherNameMap.get(normalizedKey);
-              }
-
-              if (!teacher) {
-                // Auto-create teacher account so timetable can be uploaded seamlessly!
-                const generatedName = teacherName || `Prof. ${teacherIdCode || 'Faculty'}`;
-                const cleanSlug = generatedName.toLowerCase().replace(/[^a-z0-9]/g, '');
-                const autoEmail = teacherEmail || `${cleanSlug || 'faculty'}_${Date.now().toString().slice(-4)}@uos.edu.pk`;
-                const autoEmpId = teacherIdCode || `EMP-FAC-${Math.floor(100 + Math.random() * 900)}`;
-
-                teacher = await prisma.user.create({
-                  data: {
-                    email: autoEmail,
-                    passwordHash: defaultPassword,
-                    fullName: generatedName,
-                    employeeOrRollId: autoEmpId,
-                    role: 'TEACHER',
-                    departmentId: deptId,
-                    mustChangePassword: true,
-                  },
-                });
-
-                teacherEmailMap.set(autoEmail, teacher);
-                teacherIdMap.set(autoEmpId, teacher);
-                teacherNameMap.set(generatedName.toLowerCase().replace(/[^a-z0-9]/g, ''), teacher);
-              }
+              // 4. Resolve Teacher (smart match across TEACHER/HOD/ADMIN before creating)
+              const teacher = await resolveOrCreateTeacher({
+                index: teacherIndex,
+                teacherName,
+                teacherEmail,
+                teacherIdCode,
+                departmentId: deptId,
+                defaultPasswordHash: defaultPassword,
+              });
 
               // 5. Create Timetable Slot
               await prisma.timetableSlot.create({

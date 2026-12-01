@@ -2,6 +2,11 @@ import fs from 'fs';
 import path from 'path';
 import bcrypt from 'bcryptjs';
 import prisma from '../config/db.js';
+import {
+  buildTeacherLookupIndex,
+  isRoomLikeText,
+  resolveOrCreateTeacher,
+} from '../utils/teacherMatcher.js';
 
 let cachedDefaultPasswordHash = null;
 async function getDefaultPasswordHash() {
@@ -134,23 +139,18 @@ const TEACHER_PREFIX_REGEX = /(?:Dr\.|Prof\.|Mr\.|Ms\.|Mrs\.|Engr\.|Lect\.)\s+([
 async function processTimetableEntries(extractedItems, versionName = 'v2.0') {
   const defaultPassword = await getDefaultPasswordHash();
 
-  const [depts, courses, sections, rooms, teachers] = await Promise.all([
+  const [depts, courses, sections, rooms, teacherIndex] = await Promise.all([
     prisma.department.findMany(),
     prisma.course.findMany(),
     prisma.section.findMany(),
     prisma.room.findMany(),
-    prisma.user.findMany({ where: { role: 'TEACHER' } }),
+    buildTeacherLookupIndex(),
   ]);
 
   const deptMap = new Map(depts.map((d) => [d.code.toUpperCase(), d.id]));
   const courseMap = new Map(courses.map((c) => [c.code.toUpperCase(), c.id]));
   const sectionMap = new Map(sections.map((s) => [s.name.toUpperCase().replace(/\s+/g, '-'), s.id]));
   const roomMap = new Map(rooms.map((r) => [r.roomNumber.toUpperCase().replace(/\s+/g, '-'), r.id]));
-  const teacherNameMap = new Map();
-
-  teachers.forEach((t) => {
-    if (t.fullName) teacherNameMap.set(t.fullName.toLowerCase().replace(/[^a-z0-9]/g, ''), t);
-  });
 
   const defaultDeptId =
     depts[0]?.id ||
@@ -223,29 +223,13 @@ async function processTimetableEntries(extractedItems, versionName = 'v2.0') {
         roomId = newRoom.id;
       }
 
-      // 5. Teacher
-      const cleanTeacherName = teacherName?.trim() || 'Faculty Member';
-      const normName = cleanTeacherName.toLowerCase().replace(/[^a-z0-9]/g, '');
-      let teacher = teacherNameMap.get(normName);
-
-      if (!teacher) {
-        const emailSlug = cleanTeacherName.toLowerCase().replace(/[^a-z0-9]/g, '.');
-        const teacherEmail = `${emailSlug}@uos.edu.pk`;
-
-        teacher = await prisma.user.upsert({
-          where: { email: teacherEmail },
-          update: { fullName: cleanTeacherName, departmentId: deptId },
-          create: {
-            email: teacherEmail,
-            fullName: cleanTeacherName,
-            employeeOrRollId: `EMP-${Math.floor(1000 + Math.random() * 9000)}`,
-            passwordHash: defaultPassword,
-            role: 'TEACHER',
-            departmentId: deptId,
-          },
-        });
-        teacherNameMap.set(normName, teacher);
-      }
+      // 5. Teacher (Matches existing TEACHER / HOD / ADMIN smartly before creating)
+      const teacher = await resolveOrCreateTeacher({
+        index: teacherIndex,
+        teacherName,
+        departmentId: deptId,
+        defaultPasswordHash: defaultPassword,
+      });
 
       // 6. Create Timetable Slot
       await prisma.timetableSlot.create({
@@ -331,6 +315,7 @@ function extractFromTableRows(rows) {
           !TIME_REGEX.test(c) &&
           !COURSE_CODE_REGEX.test(c) &&
           !ROOM_REGEX.test(c) &&
+          !isRoomLikeText(c) &&
           !SECTION_REGEX.test(c) &&
           !VALID_DAYS.some((d) => c.toUpperCase().includes(d)) &&
           /^[A-Za-z\s.]+$/.test(c)

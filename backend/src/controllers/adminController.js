@@ -1,9 +1,10 @@
 import prisma from '../config/db.js';
 import bcrypt from 'bcryptjs';
 import { evaluateSlotStatus } from '../services/lockEngineService.js';
-import { broadcastSlotUnlocked } from '../services/websocketService.js';
+import { broadcastSlotUnlocked, broadcastTimetableUpdated } from '../services/websocketService.js';
 import emailService from '../services/emailService.js';
 import { FACULTY_CREDENTIALS } from '../config/facultyCredentialsMap.js';
+import { buildTeacherLookupIndex, resolveOrCreateTeacher } from '../utils/teacherMatcher.js';
 
 const DAYS_MAP = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
 
@@ -23,7 +24,7 @@ export const getLiveAdminDashboard = async (req, res) => {
     const todayDateStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const todayDateEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
 
-    const whereClause = { dayOfWeek: currentDay };
+    const whereClause = { dayOfWeek: currentDay, isActive: true };
 
     // HOD Scope: filter by department
     if (req.user.role === 'HOD' && req.user.departmentId) {
@@ -281,6 +282,7 @@ export const getDelinquencyReport = async (req, res) => {
         email: true,
         department: { select: { id: true, name: true, code: true } },
         taughtSlots: {
+          where: { isActive: true },
           select: { id: true },
         },
         markedSessions: {
@@ -392,6 +394,7 @@ export const getTimetableMetadata = async (req, res) => {
     ]);
 
     const allSlots = await prisma.timetableSlot.findMany({
+      where: { isActive: true },
       include: {
         teacher: { select: { fullName: true } },
         course: { select: { code: true, title: true } },
@@ -504,6 +507,7 @@ export const handleBulkImport = async (req, res) => {
   const isPdf = originalName.endsWith('.pdf');
   const isWord = originalName.endsWith('.doc') || originalName.endsWith('.docx');
   const versionName = (req.body?.versionCode || req.body?.versionName || 'v2.0').trim();
+  const versionLabel = (req.body?.versionLabel || `Timetable ${versionName}`).trim();
 
   try {
     let result;
@@ -512,12 +516,12 @@ export const handleBulkImport = async (req, res) => {
     } else if (type === 'students') {
       result = await importStudentsFromCsv(filePath);
     } else if (type === 'timetable') {
-      // Archive existing active slots so previous attendance history remains safely intact
-      if (req.body?.archivePrevious !== 'false') {
-        await prisma.timetableSlot.updateMany({
-          data: { isActive: false },
-        });
-      }
+      // Snapshot previously active slot IDs so a failed upload never wipes the live schedule
+      const prevActiveSlots = await prisma.timetableSlot.findMany({
+        where: { isActive: true },
+        select: { id: true },
+      });
+      const prevActiveIds = prevActiveSlots.map((s) => s.id);
 
       if (isPdf) {
         result = await importTimetableFromPdf(filePath, versionName);
@@ -525,6 +529,44 @@ export const handleBulkImport = async (req, res) => {
         result = await importTimetableFromWord(filePath, versionName);
       } else {
         result = await importTimetableFromCsv(filePath, versionName);
+      }
+
+      if (result.imported > 0) {
+        if (req.body?.archivePrevious !== 'false' && prevActiveIds.length > 0) {
+          await prisma.timetableSlot.updateMany({
+            where: { id: { in: prevActiveIds } },
+            data: { isActive: false },
+          });
+        }
+
+        // Persist TimetableVersion metadata and mark new version active
+        if (req.body?.archivePrevious !== 'false') {
+          await prisma.timetableVersion.updateMany({
+            data: { isActive: false },
+          });
+        }
+        await prisma.timetableVersion.upsert({
+          where: { versionCode: versionName },
+          update: {
+            label: versionLabel,
+            isActive: true,
+            slotCount: result.imported,
+            uploadedBy: req.user?.fullName || 'HOD/Admin',
+          },
+          create: {
+            versionCode: versionName,
+            label: versionLabel,
+            isActive: true,
+            slotCount: result.imported,
+            uploadedBy: req.user?.fullName || 'HOD/Admin',
+          },
+        });
+
+        broadcastTimetableUpdated({
+          versionCode: versionName,
+          versionLabel,
+          importedCount: result.imported,
+        });
       }
     } else {
       return res.status(400).json({ success: false, message: 'Invalid import type.' });
@@ -741,7 +783,7 @@ export const getAllUsers = async (req, res) => {
         isActive: true,
         mustChangePassword: true,
         department: { select: { id: true, name: true, code: true } },
-        _count: { select: { taughtSlots: true } },
+        _count: { select: { taughtSlots: { where: { isActive: true } } } },
         createdAt: true,
       },
       orderBy: [{ role: 'asc' }, { fullName: 'asc' }],
@@ -1238,34 +1280,21 @@ export const importTimetablePasteAndSmartUpdate = async (req, res) => {
 
     const defaultPassword = await bcrypt.hash('password123', 10);
 
-    const [depts, courses, sections, rooms, teachers] = await Promise.all([
+    const [depts, courses, sections, rooms, teacherIndex, prevActiveSlots] = await Promise.all([
       prisma.department.findMany(),
       prisma.course.findMany(),
       prisma.section.findMany(),
       prisma.room.findMany(),
-      prisma.user.findMany({ where: { role: 'TEACHER' } }),
+      buildTeacherLookupIndex(),
+      prisma.timetableSlot.findMany({ where: { isActive: true }, select: { id: true } }),
     ]);
 
-    const deptMap = new Map(depts.map((d) => [d.code.toUpperCase(), d.id]));
+    const prevActiveIds = prevActiveSlots.map((s) => s.id);
     const courseMap = new Map(courses.map((c) => [c.code.toUpperCase(), c.id]));
     const sectionMap = new Map(sections.map((s) => [s.name.toUpperCase(), s.id]));
     const roomMap = new Map(rooms.map((r) => [r.roomNumber.toUpperCase(), r.id]));
 
-    const teacherMap = new Map();
-    teachers.forEach((t) => {
-      if (t.email) teacherMap.set(t.email.toLowerCase().trim(), t);
-      if (t.employeeOrRollId) teacherMap.set(t.employeeOrRollId.toUpperCase().trim(), t);
-      if (t.fullName) teacherMap.set(t.fullName.toLowerCase().replace(/[^a-z0-9]/g, ''), t);
-    });
-
     const defaultDeptId = depts[0]?.id;
-
-    // Archive previous timetable slots so historical attendance remains 100% SAFE
-    if (archivePrevious) {
-      await prisma.timetableSlot.updateMany({
-        data: { isActive: false },
-      });
-    }
 
     let importedCount = 0;
     const errors = [];
@@ -1321,29 +1350,12 @@ export const importTimetablePasteAndSmartUpdate = async (req, res) => {
           roomId = newR.id;
         }
 
-        let teacher = null;
-        if (teacherName) {
-          const normKey = teacherName.toLowerCase().replace(/[^a-z0-9]/g, '');
-          teacher = teacherMap.get(normKey);
-        }
-
-        if (!teacher) {
-          const cleanSlug = (teacherName || 'Faculty').toLowerCase().replace(/[^a-z0-9]/g, '');
-          const newEmail = `${cleanSlug}_${Date.now().toString().slice(-4)}@uosahiwal.edu.pk`;
-          const empId = `FAC-${Math.floor(100 + Math.random() * 900)}`;
-
-          teacher = await prisma.user.create({
-            data: {
-              fullName: teacherName || 'Faculty Instructor',
-              email: newEmail,
-              employeeOrRollId: empId,
-              passwordHash: defaultPassword,
-              role: 'TEACHER',
-              departmentId: defaultDeptId,
-            },
-          });
-          teacherMap.set((teacherName || '').toLowerCase().replace(/[^a-z0-9]/g, ''), teacher);
-        }
+        const teacher = await resolveOrCreateTeacher({
+          index: teacherIndex,
+          teacherName,
+          departmentId: defaultDeptId,
+          defaultPasswordHash: defaultPassword,
+        });
 
         await prisma.timetableSlot.create({
           data: {
@@ -1365,6 +1377,48 @@ export const importTimetablePasteAndSmartUpdate = async (req, res) => {
       }
     }
 
+    if (importedCount === 0) {
+      return res.status(422).json({
+        success: false,
+        message: 'No valid timetable rows could be parsed. Existing timetable was not changed.',
+        errors: errors.slice(0, 5),
+      });
+    }
+
+    // Archive previous timetable slots ONLY after new timetable succeeded
+    if (archivePrevious && prevActiveIds.length > 0) {
+      await prisma.timetableSlot.updateMany({
+        where: { id: { in: prevActiveIds } },
+        data: { isActive: false },
+      });
+    }
+
+    if (archivePrevious) {
+      await prisma.timetableVersion.updateMany({ data: { isActive: false } });
+    }
+    await prisma.timetableVersion.upsert({
+      where: { versionCode: versionName },
+      update: {
+        label: versionLabel || `Timetable ${versionName}`,
+        isActive: true,
+        slotCount: importedCount,
+        uploadedBy: req.user?.fullName || 'HOD/Admin',
+      },
+      create: {
+        versionCode: versionName,
+        label: versionLabel || `Timetable ${versionName}`,
+        isActive: true,
+        slotCount: importedCount,
+        uploadedBy: req.user?.fullName || 'HOD/Admin',
+      },
+    });
+
+    broadcastTimetableUpdated({
+      versionCode: versionName,
+      versionLabel,
+      importedCount,
+    });
+
     res.json({
       success: true,
       message: `New Timetable (${versionName}) successfully implemented! ${importedCount} slots active. Previous attendance records remain safely preserved.`,
@@ -1384,17 +1438,24 @@ export const importTimetablePasteAndSmartUpdate = async (req, res) => {
  */
 export const getTimetableVersions = async (req, res) => {
   try {
-    const slots = await prisma.timetableSlot.findMany({
-      select: { timetableVersion: true, isActive: true },
-    });
+    const [slots, savedVersions] = await Promise.all([
+      prisma.timetableSlot.findMany({
+        select: { timetableVersion: true, isActive: true },
+      }),
+      prisma.timetableVersion.findMany({
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
 
+    const labelMap = new Map(savedVersions.map((v) => [v.versionCode, v.label]));
     const versionMap = {};
+
     slots.forEach((s) => {
       const v = s.timetableVersion || 'v1.0';
       if (!versionMap[v]) {
         versionMap[v] = {
           versionCode: v,
-          label: v === 'v1.0' ? 'Initial Official Timetable (v1.0)' : `Timetable ${v}`,
+          label: labelMap.get(v) || (v === 'v1.0' ? 'Initial Official Timetable (v1.0)' : `Timetable ${v}`),
           slotCount: 0,
           isActive: false,
         };
@@ -1403,12 +1464,13 @@ export const getTimetableVersions = async (req, res) => {
       if (s.isActive) versionMap[v].isActive = true;
     });
 
-    const versions = Object.values(versionMap);
+    // Active versions first, then newest
+    const versions = Object.values(versionMap).sort((a, b) => Number(b.isActive) - Number(a.isActive));
     if (versions.length === 0) {
       versions.push({
         versionCode: 'v1.0',
         label: 'Initial Official Timetable (v1.0)',
-        slotCount: 115,
+        slotCount: 0,
         isActive: true,
       });
     }

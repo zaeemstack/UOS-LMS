@@ -18,7 +18,7 @@ export const getTeacherTodaySchedule = async (req, res) => {
     const isAllDays = reqDay === 'ALL';
     const targetDay = reqDay && reqDay !== 'ALL' && DAYS_MAP.includes(reqDay) ? reqDay : systemTodayDay;
 
-    const whereClause = { teacherId };
+    const whereClause = { teacherId, isActive: true };
     if (!isAllDays) {
       whereClause.dayOfWeek = targetDay;
     }
@@ -65,9 +65,13 @@ export const getTeacherTodaySchedule = async (req, res) => {
 
       return {
         id: slot.id,
+        teacherId: slot.teacherId,
         dayOfWeek: slot.dayOfWeek,
         startTime: slot.startTime,
         endTime: slot.endTime,
+        timetableVersion: slot.timetableVersion,
+        isActive: slot.isActive,
+        sessionStatus: todaySession?.sessionStatus || null,
         course: {
           id: slot.course.id,
           code: slot.course.code,

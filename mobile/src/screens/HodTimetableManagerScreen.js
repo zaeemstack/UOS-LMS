@@ -40,7 +40,14 @@ export const HodTimetableManagerScreen = ({ onBack, onTabChange, activeTab = 'ti
       setLoadingVersions(true);
       const res = await api.get('/admin/timetable/versions');
       if (res.data?.success) {
-        setVersions(res.data.versions || []);
+        const list = res.data.versions || [];
+        setVersions(list);
+        // Suggest next version number automatically if current version already exists
+        const maxVer = list.reduce((max, item) => {
+          const m = String(item.versionCode || '').match(/v?(\d+)/i);
+          return m ? Math.max(max, parseInt(m[1], 10)) : max;
+        }, 1);
+        setVersionCode(`v${maxVer + 1}.0`);
       }
     } catch (_) {
       // Fallback default version history

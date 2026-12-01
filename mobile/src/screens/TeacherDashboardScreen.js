@@ -71,10 +71,7 @@ export const TeacherDashboardScreen = ({
         let slots = slotsRes.data.slots || [];
         // Filter strictly for the logged-in teacher / lecturer
         if (user?.role === 'TEACHER' || user?.role === 'LECTURER') {
-          const teacherSlots = slots.filter((s) => s.teacherId === user.id);
-          if (teacherSlots.length > 0) {
-            slots = teacherSlots;
-          }
+          slots = slots.filter((s) => s.teacherId === user.id);
         }
         setAllTeacherSlots(slots);
       }
@@ -159,11 +156,41 @@ export const TeacherDashboardScreen = ({
   };
 
   const getSlotDesignState = (slot, index) => {
-    if (slot.sessionStatus === 'COMPLETED') {
+    const evalInfo = slot.lockEvaluation;
+    const status = slot.sessionStatus === 'COMPLETED' ? 'COMPLETED' : evalInfo?.status;
+
+    if (status === 'COMPLETED') {
       return {
         type: 'COMPLETED',
         badgeLabel: '✓ Submitted',
         subText: 'Attendance recorded',
+      };
+    }
+
+    if (status === 'ACTIVE_OPEN' || status === 'UNLOCKED_OVERRIDE' || evalInfo?.canMark) {
+      return {
+        type: 'OPEN',
+        badgeLabel: status === 'UNLOCKED_OVERRIDE' ? 'Override Open' : 'Open now',
+        subText: evalInfo?.minutesRemainingToLock
+          ? `Closes in ${evalInfo.minutesRemainingToLock} min`
+          : `${slot.startTime} - ${slot.endTime}`,
+      };
+    }
+
+    if (status === 'LOCKED_LATE' || status === 'LOCKED_EXPIRED') {
+      return {
+        type: 'LOCKED',
+        badgeLabel: 'Locked (late)',
+        subText: `${slot.startTime} slot`,
+        lateMsg: evalInfo?.lockReason || 'Late window closed · Request HOD override',
+      };
+    }
+
+    if (status === 'UPCOMING' || status === 'DIFFERENT_DAY') {
+      return {
+        type: 'UPCOMING',
+        badgeLabel: status === 'DIFFERENT_DAY' ? 'Scheduled' : 'Upcoming',
+        subText: `Starts at ${slot.startTime}`,
       };
     }
 

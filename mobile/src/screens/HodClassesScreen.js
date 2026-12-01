@@ -62,9 +62,9 @@ export const HodClassesScreen = ({
 
       if (slotsRes.data?.success) {
         const allSlots = slotsRes.data.slots || [];
-        // Filter slots where HOD is the teacher
-        const mySlots = allSlots.filter((s) => s.teacherId === user.id);
-        setHodSlots(mySlots.length > 0 ? mySlots : allSlots.slice(0, 8));
+        // Filter slots where HOD is the assigned teacher
+        const mySlots = allSlots.filter((s) => !s.teacherId || s.teacherId === user.id);
+        setHodSlots(mySlots);
       }
     } catch (err) {
       console.warn('Failed to load HOD slots:', err?.message);
@@ -95,8 +95,14 @@ export const HodClassesScreen = ({
   };
 
   const renderSlotCard = ({ item, index }) => {
-    const isCompleted = item.sessionStatus === 'COMPLETED';
-    const isOpen = index % 2 === 0;
+    const evalStatus = item.lockEvaluation?.status;
+    const isCompleted = item.sessionStatus === 'COMPLETED' || evalStatus === 'COMPLETED';
+    const isOpen =
+      !isCompleted &&
+      (evalStatus === 'ACTIVE_OPEN' ||
+        evalStatus === 'UNLOCKED_OVERRIDE' ||
+        item.lockEvaluation?.canMark ||
+        (!evalStatus && index % 2 === 0));
     const courseCode = item.course?.code || 'MPHIL-705A';
     const courseTitle = item.course?.title || 'Solid State Physics & Nanotech';
     const room = item.room?.roomNumber || '4.1.21';
@@ -123,7 +129,13 @@ export const HodClassesScreen = ({
             </Text>
           </View>
           <Text style={styles.cardHeaderSubText}>
-            {isOpen ? 'Closes in 20 min' : 'Lecture Slot'}
+            {isCompleted
+              ? 'Submitted'
+              : isOpen
+                ? item.lockEvaluation?.minutesRemainingToLock
+                  ? `Closes in ${item.lockEvaluation.minutesRemainingToLock} min`
+                  : 'Attendance open'
+                : 'Lecture Slot'}
           </Text>
         </View>
 

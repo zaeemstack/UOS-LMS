@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { StyleSheet, View, ActivityIndicator } from 'react-native';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
@@ -22,6 +22,11 @@ function MainNavigator() {
 
   // Navigation tab state (defaults to 'hod_classes' for HOD, 'home' for teacher)
   const [activeTab, setActiveTab] = useState(isHodOrAdmin ? 'hod_classes' : 'home');
+
+  useEffect(() => {
+    setSelectedSlotId(null);
+    setActiveTab(user?.role === 'HOD' || user?.role === 'ADMIN' ? 'hod_classes' : 'home');
+  }, [user?.id, user?.role]);
 
   if (loading) {
     return (

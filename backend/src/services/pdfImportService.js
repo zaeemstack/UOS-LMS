@@ -1,6 +1,13 @@
 import fs from 'fs';
 import bcrypt from 'bcryptjs';
 import prisma from '../config/db.js';
+import {
+  buildTeacherLookupIndex,
+  isRoomLikeText,
+  matchExistingTeacher,
+  resolveOrCreateTeacher,
+  sanitizeTeacherCandidate,
+} from '../utils/teacherMatcher.js';
 
 // Polyfills required for pdf-parse / pdfjs-dist in headless Node.js
 if (typeof globalThis.DOMMatrix === 'undefined') {
@@ -49,17 +56,27 @@ const ASC_PERIODS = [
 ];
 
 function isRoomText(str) {
-  return /\b\d+\.[G\d]+\.[\w-]+|\bSeminar Hall|\bHALL-?\d+|\bLH-?\d+|\bLab\b/i.test(str);
+  return isRoomLikeText(str) || /\b\d+\.[G\d]+\.[\w-]+|\bSeminar Hall|\bHALL-?\d+|\bLH-?\d+|\bLab\b/i.test(str);
+}
+
+function isTeacherLine(str, teacherIndex) {
+  if (!str || isRoomText(str)) return false;
+  if (/^(dr|prof|mr|ms|mrs|miss|engr|lect|hafiz)\.?\s+/i.test(str.trim())) return true;
+  if (/^(ms\.|mr\.|dr\.)[a-z]/i.test(str.trim())) return true; // handles "Ms.Yousra"
+  if (teacherIndex && matchExistingTeacher(teacherIndex, { teacherName: str })) return true;
+  return false;
 }
 
 function normalizeTeacherName(rawName) {
   if (!rawName || rawName.toLowerCase().includes('faculty member')) return 'Faculty Member';
-  let clean = rawName.replace(/\s+/g, ' ').trim();
+  let clean = sanitizeTeacherCandidate(rawName).replace(/\s+/g, ' ').trim();
   clean = clean.replace(/Muhamma\s+d/gi, 'Muhammad');
   clean = clean.replace(/parmal/gi, 'Parvez');
   clean = clean.replace(/HUSSIAN/gi, 'Hussain');
+  // Add space after Dr./Ms./Mr. if missing (e.g. "Ms.Yousra" -> "Ms. Yousra")
+  clean = clean.replace(/\b(dr|mr|ms|mrs|prof)\.([a-z])/gi, '$1. $2');
 
-  return clean.split(' ').map(part => {
+  return clean.split(' ').filter(Boolean).map(part => {
     if (/^(dr|mr|ms|mrs|prof)\.?$/i.test(part)) {
       return part.charAt(0).toUpperCase() + part.slice(1).toLowerCase().replace(/\.$/, '') + '.';
     }
@@ -68,7 +85,13 @@ function normalizeTeacherName(rawName) {
 }
 
 function generateCourseCode(subjectTitle, sectionName = 'CS') {
-  const deptPrefix = sectionName.startsWith('IT') ? 'IT' : sectionName.startsWith('SE') ? 'SE' : 'CS';
+  const deptPrefix = sectionName.startsWith('PHY') || sectionName.includes('PHY')
+    ? 'PHY'
+    : sectionName.startsWith('IT')
+      ? 'IT'
+      : sectionName.startsWith('SE')
+        ? 'SE'
+        : 'CS';
   const codeMatch = subjectTitle.match(/\b([A-Z]{2,5}[-\s]?\d{3,4}[A-Z]?)\b/i);
   if (codeMatch) return codeMatch[1].replace(/\s+/g, '-').toUpperCase();
 
@@ -80,58 +103,110 @@ function generateCourseCode(subjectTitle, sectionName = 'CS') {
   return `${deptPrefix}-${initials.slice(0, 6) || '101'}`;
 }
 
-function parseCellByClusters(cellItems) {
+function parseCellByClusters(cellItems, teacherIndex = null) {
   if (!cellItems || cellItems.length === 0) return null;
 
+  // Group items into horizontal lines (clusters by Y), sorting each line left-to-right by X
+  const sortedByY = [...cellItems].sort((a, b) => b.y - a.y || a.x - b.x);
   const clusters = [];
-  let currentCluster = [cellItems[0]];
+  let currentCluster = [sortedByY[0]];
 
-  for (let i = 1; i < cellItems.length; i++) {
-    const prev = cellItems[i - 1];
-    const curr = cellItems[i];
-    if (prev.y - curr.y >= 10.5) {
-      clusters.push(currentCluster);
+  for (let i = 1; i < sortedByY.length; i++) {
+    const prev = sortedByY[i - 1];
+    const curr = sortedByY[i];
+    if (prev.y - curr.y >= 8.5) {
+      clusters.push(currentCluster.sort((a, b) => a.x - b.x));
       currentCluster = [curr];
     } else {
       currentCluster.push(curr);
     }
   }
-  clusters.push(currentCluster);
+  clusters.push(currentCluster.sort((a, b) => a.x - b.x));
 
-  let subject = '', teacher = '', room = '';
-  if (clusters.length >= 3) {
-    subject = clusters[0].map(it => it.str).join(' ');
-    teacher = clusters.slice(1, clusters.length - 1).map(c => c.map(it => it.str).join(' ')).join(' ');
-    room = clusters[clusters.length - 1].map(it => it.str).join(' ');
-  } else if (clusters.length === 2) {
-    const firstStr = clusters[0].map(it => it.str).join(' ');
-    const secondStr = clusters[1].map(it => it.str).join(' ');
-    if (isRoomText(secondStr)) {
-      subject = firstStr;
-      teacher = 'Faculty Member';
-      room = secondStr;
+  const lines = clusters.map((c) => c.map((it) => it.str).join(' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
+
+  const subjectParts = [];
+  const teacherParts = [];
+  const roomParts = [];
+
+  for (const line of lines) {
+    // Check if a room token is embedded inside a longer line
+    const embeddedRoom = line.match(/\b\d+\.[G\d]+\.[\w-]+(?:\s*\([^)]*\))?/i);
+    if (isRoomText(line)) {
+      roomParts.push(line);
+    } else if (isTeacherLine(line, teacherIndex)) {
+      if (embeddedRoom) {
+        roomParts.push(embeddedRoom[0].trim());
+        const cleanedTeacher = line.replace(embeddedRoom[0], '').trim();
+        if (cleanedTeacher) teacherParts.push(cleanedTeacher);
+      } else {
+        teacherParts.push(line);
+      }
     } else {
-      subject = firstStr;
-      teacher = secondStr;
-      room = 'Academic Block';
+      if (embeddedRoom) {
+        roomParts.push(embeddedRoom[0].trim());
+        const cleanedSub = line.replace(embeddedRoom[0], '').trim();
+        if (cleanedSub) subjectParts.push(cleanedSub);
+      } else {
+        subjectParts.push(line);
+      }
     }
-  } else if (clusters.length === 1) {
-    subject = clusters[0].map(it => it.str).join(' ');
+  }
+
+  let subject = subjectParts.join(' ').replace(/\s+/g, ' ').trim();
+  let teacher = teacherParts.join(' ').replace(/\s+/g, ' ').trim();
+  let room = roomParts[0] ? roomParts[0].replace(/\s+/g, ' ').trim() : '';
+
+  // Fallbacks if classification missed anything
+  if (!subject && lines.length > 0) {
+    subject = lines.find((l) => !isRoomText(l) && !isTeacherLine(l, teacherIndex)) || lines[0];
+  }
+  if (!teacher) {
     teacher = 'Faculty Member';
+  }
+  if (!room) {
     room = 'Academic Block';
   }
 
   teacher = normalizeTeacherName(teacher);
-  subject = subject.replace(/\s+/g, ' ').trim();
-  room = room.replace(/\s+/g, ' ').trim();
+  if (isRoomText(teacher)) teacher = 'Faculty Member';
 
   return { subject, teacher, room };
 }
 
 /**
+ * Picks the actual class/section header on an aSc Timetables page, ignoring PC/user watermarks like "KaranPC".
+ */
+function detectAscSectionHeader(items, pageNum) {
+  const headerItems = items.filter((it) => it.y > 530);
+  const noiseRegex = /\b(timetable|generated|asc|university|sahiwal|printed|page|karanpc|hamza|admin|pc|laptop|desktop)\b/i;
+
+  // 1. Prefer explicit academic cohort patterns like "BS.PHY1-A", "CS-BS.CS 1 A", "MPHIL.PHY1", "PhD.PHY1"
+  const cohortMatch = headerItems.find((it) =>
+    /\b(BS|MS|MPHIL|M\.?PHIL|PHD|MCS|MSC|BBA|BE)[.\-\s]*(PHY|CS|IT|SE|MATH|CHEM|BIO|ENG|EE|ME|CE)?[.\-\s]*\d*/i.test(it.str) &&
+    !/timetable/i.test(it.str)
+  );
+
+  // 2. Fallback: first non-noise header item that isn't just a short computer username
+  const fallback = headerItems.find((it) => {
+    const s = it.str.trim();
+    if (!s || noiseRegex.test(s)) return false;
+    if (/^\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}$/.test(s)) return false; // date
+    return s.length >= 3;
+  });
+
+  const rawSection = (cohortMatch || fallback)?.str || `Section P${pageNum}`;
+  return rawSection
+    .replace(/^CS-BS\./i, '')
+    .replace(/^PHY-BS\./i, 'BS.PHY')
+    .replace(/\s+SS$/i, '')
+    .trim() || `P${pageNum}`;
+}
+
+/**
  * High-accuracy aSc Timetables parser (Page-by-page grid extraction)
  */
-async function parseAscTimetable(parser, defaultPassword, defaultDeptId, deptMap, courseMap, sectionMap, roomMap, teacherNameMap, versionName = 'v2.0') {
+async function parseAscTimetable(parser, defaultPassword, defaultDeptId, deptMap, courseMap, sectionMap, roomMap, teacherIndex, versionName = 'v2.0') {
   const numPages = parser.doc.numPages;
   console.log(`[PDF Import - aSc Parser] Detected aSc Timetables format across ${numPages} pages.`);
 
@@ -150,19 +225,16 @@ async function parseAscTimetable(parser, defaultPassword, defaultDeptId, deptMap
           y: Math.round(it.transform[5] * 10) / 10
         }));
 
-      // Find section item near header
-      const secItem = items.find(it => it.y > 540 && it.str !== 'Hamza' && !it.str.includes('Timetable'));
-      const rawSection = secItem ? secItem.str : `Section P${pageNum}`;
-      // Clean up e.g. "CS-BS.CS 1 A SS" -> "CS 1 A"
-      const cleanSection = rawSection.replace(/^CS-BS\./i, '').replace(/\s+SS$/i, '').trim() || `P${pageNum}`;
+      const cleanSection = detectAscSectionHeader(items, pageNum);
 
       // Find or create Section
-      let sectionId = sectionMap.get(cleanSection.toUpperCase().replace(/\s+/g, '-'));
+      let sectionId = sectionMap.get(cleanSection.toUpperCase().replace(/\s+/g, '-')) || sectionMap.get(cleanSection.toUpperCase());
       if (!sectionId) {
         const semMatch = cleanSection.match(/(\d+)/);
         const semNum = semMatch ? Math.min(Math.max(parseInt(semMatch[1], 10), 1), 8) : 1;
 
         let deptId = defaultDeptId;
+        if (cleanSection.toUpperCase().includes('PHY') && deptMap.has('PHY')) deptId = deptMap.get('PHY');
         if (cleanSection.startsWith('IT') && deptMap.has('IT')) deptId = deptMap.get('IT');
         if (cleanSection.startsWith('SE') && deptMap.has('SE')) deptId = deptMap.get('SE');
 
@@ -181,12 +253,11 @@ async function parseAscTimetable(parser, defaultPassword, defaultDeptId, deptMap
       for (const day of ASC_DAYS) {
         for (const p of ASC_PERIODS) {
           const cellItems = items
-            .filter(it => it.x >= p.xMin && it.x < p.xMax && it.y >= day.yMin && it.y < day.yMax)
-            .sort((a, b) => b.y - a.y);
+            .filter(it => it.x >= p.xMin && it.x < p.xMax && it.y >= day.yMin && it.y < day.yMax);
 
           if (cellItems.length === 0) continue;
 
-          const parsed = parseCellByClusters(cellItems);
+          const parsed = parseCellByClusters(cellItems, teacherIndex);
           if (!parsed || !parsed.subject) continue;
 
           // 1. Room
@@ -207,6 +278,7 @@ async function parseAscTimetable(parser, defaultPassword, defaultDeptId, deptMap
           let courseId = courseMap.get(courseKey);
           if (!courseId) {
             let deptId = defaultDeptId;
+            if (cleanSection.toUpperCase().includes('PHY') && deptMap.has('PHY')) deptId = deptMap.get('PHY');
             if (cleanSection.startsWith('IT') && deptMap.has('IT')) deptId = deptMap.get('IT');
             if (cleanSection.startsWith('SE') && deptMap.has('SE')) deptId = deptMap.get('SE');
 
@@ -222,31 +294,18 @@ async function parseAscTimetable(parser, defaultPassword, defaultDeptId, deptMap
             courseId = newCourse.id;
           }
 
-          // 3. Teacher
-          const normTeacher = parsed.teacher.toLowerCase().replace(/[^a-z0-9]/g, '');
-          let teacher = teacherNameMap.get(normTeacher);
-          if (!teacher) {
-            const emailSlug = parsed.teacher.toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.+|\.+$/g, '');
-            const teacherEmail = `${emailSlug}@uos.edu.pk`;
+          // 3. Teacher (Fuzzy match existing TEACHER/HOD/ADMIN before creating)
+          let deptId = defaultDeptId;
+          if (cleanSection.toUpperCase().includes('PHY') && deptMap.has('PHY')) deptId = deptMap.get('PHY');
+          if (cleanSection.startsWith('IT') && deptMap.has('IT')) deptId = deptMap.get('IT');
+          if (cleanSection.startsWith('SE') && deptMap.has('SE')) deptId = deptMap.get('SE');
 
-            let deptId = defaultDeptId;
-            if (cleanSection.startsWith('IT') && deptMap.has('IT')) deptId = deptMap.get('IT');
-            if (cleanSection.startsWith('SE') && deptMap.has('SE')) deptId = deptMap.get('SE');
-
-            teacher = await prisma.user.upsert({
-              where: { email: teacherEmail },
-              update: { fullName: parsed.teacher, departmentId: deptId },
-              create: {
-                email: teacherEmail,
-                fullName: parsed.teacher,
-                employeeOrRollId: `EMP-${Math.floor(1000 + Math.random() * 9000)}`,
-                passwordHash: defaultPassword,
-                role: 'TEACHER',
-                departmentId: deptId,
-              },
-            });
-            teacherNameMap.set(normTeacher, teacher);
-          }
+          const teacher = await resolveOrCreateTeacher({
+            index: teacherIndex,
+            teacherName: parsed.teacher,
+            departmentId: deptId,
+            defaultPasswordHash: defaultPassword,
+          });
 
           // 4. Create Timetable Slot
           await prisma.timetableSlot.create({
@@ -325,23 +384,18 @@ export async function importTimetableFromPdf(filePath, versionName = 'v2.0') {
   const defaultPassword = await getDefaultPasswordHash();
 
   // Load Department, Course, Section, Room, Teacher lookups
-  const [depts, courses, sections, rooms, teachers] = await Promise.all([
+  const [depts, courses, sections, rooms, teacherIndex] = await Promise.all([
     prisma.department.findMany(),
     prisma.course.findMany(),
     prisma.section.findMany(),
     prisma.room.findMany(),
-    prisma.user.findMany({ where: { role: 'TEACHER' } }),
+    buildTeacherLookupIndex(),
   ]);
 
   const deptMap = new Map(depts.map((d) => [d.code.toUpperCase(), d.id]));
   const courseMap = new Map(courses.map((c) => [c.code.toUpperCase(), c.id]));
   const sectionMap = new Map(sections.map((s) => [s.name.toUpperCase().replace(/\s+/g, '-'), s.id]));
   const roomMap = new Map(rooms.map((r) => [r.roomNumber.toUpperCase().replace(/\s+/g, '-'), r.id]));
-  const teacherNameMap = new Map();
-
-  teachers.forEach((t) => {
-    if (t.fullName) teacherNameMap.set(t.fullName.toLowerCase().replace(/[^a-z0-9]/g, ''), t);
-  });
 
   const defaultDeptId =
     depts[0]?.id ||
@@ -371,7 +425,7 @@ export async function importTimetableFromPdf(filePath, versionName = 'v2.0') {
             courseMap,
             sectionMap,
             roomMap,
-            teacherNameMap,
+            teacherIndex,
             versionName
           );
         }
@@ -482,26 +536,12 @@ export async function importTimetableFromPdf(filePath, versionName = 'v2.0') {
       }
 
       // Teacher
-      const normName = teacherName.toLowerCase().replace(/[^a-z0-9]/g, '');
-      let teacher = teacherNameMap.get(normName);
-      if (!teacher) {
-        const emailSlug = teacherName.toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.+|\.+$/g, '');
-        const teacherEmail = `${emailSlug}@uos.edu.pk`;
-
-        teacher = await prisma.user.upsert({
-          where: { email: teacherEmail },
-          update: { fullName: teacherName, departmentId: defaultDeptId },
-          create: {
-            email: teacherEmail,
-            fullName: teacherName,
-            employeeOrRollId: `EMP-${Math.floor(1000 + Math.random() * 9000)}`,
-            passwordHash: defaultPassword,
-            role: 'TEACHER',
-            departmentId: defaultDeptId,
-          },
-        });
-        teacherNameMap.set(normName, teacher);
-      }
+      const teacher = await resolveOrCreateTeacher({
+        index: teacherIndex,
+        teacherName,
+        departmentId: defaultDeptId,
+        defaultPasswordHash: defaultPassword,
+      });
 
       // Create Timetable Slot
       await prisma.timetableSlot.create({
