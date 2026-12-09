@@ -498,15 +498,34 @@ import { importTimetableFromWord } from '../services/wordImportService.js';
 import { importStudentsUniversal } from '../services/studentImportService.js';
 
 export const handleBulkImport = async (req, res) => {
-  if (!req.file) {
+  const { type } = req.params; // 'teachers' | 'students' | 'timetable'
+
+  if (!req.file && !(type === 'students' && req.body?.rawText?.trim())) {
     return res.status(400).json({ success: false, message: 'Please upload a CSV, PDF, or Word file.' });
   }
 
-  const { type } = req.params; // 'teachers' | 'students' | 'timetable'
-  const filePath = req.file.path;
-  const originalName = (req.file.originalname || '').toLowerCase();
-  const isPdf = originalName.endsWith('.pdf');
-  const isWord = originalName.endsWith('.doc') || originalName.endsWith('.docx');
+  const filePath = req.file?.path || null;
+  const originalName = (req.file?.originalname || '').toLowerCase();
+  const mimeType = (req.file?.mimetype || '').toLowerCase();
+
+  let headerMagic = '';
+  if (filePath) {
+    try {
+      const fd = fs.openSync(filePath, 'r');
+      const buf = Buffer.alloc(4);
+      fs.readSync(fd, buf, 0, 4, 0);
+      fs.closeSync(fd);
+      headerMagic = buf.toString('latin1');
+    } catch (_) {}
+  }
+
+  const isPdf = originalName.endsWith('.pdf') || mimeType.includes('pdf') || headerMagic === '%PDF';
+  const isWord =
+    originalName.endsWith('.doc') ||
+    originalName.endsWith('.docx') ||
+    mimeType.includes('word') ||
+    mimeType.includes('officedocument') ||
+    headerMagic.startsWith('PK');
   const versionName = (req.body?.versionCode || req.body?.versionName || 'v2.0').trim();
   const versionLabel = (req.body?.versionLabel || `Timetable ${versionName}`).trim();
 
@@ -517,7 +536,7 @@ export const handleBulkImport = async (req, res) => {
     } else if (type === 'students') {
       result = await importStudentsUniversal({
         filePath,
-        originalName: req.file.originalname,
+        originalName: req.file?.originalname || '',
         rawText: req.body?.rawText || '',
         targetSectionId: req.body?.targetSectionId || '',
         className: req.body?.className || '',
@@ -536,7 +555,7 @@ export const handleBulkImport = async (req, res) => {
       if (isPdf) {
         result = await importTimetableFromPdf(filePath, versionName);
       } else if (isWord) {
-        result = await importTimetableFromWord(filePath, versionName);
+        result = await importTimetableFromWord(filePath, versionName, req.file?.originalname || '');
       } else {
         result = await importTimetableFromCsv(filePath, versionName);
       }

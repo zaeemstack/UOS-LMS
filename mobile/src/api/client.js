@@ -23,22 +23,31 @@ export function getDetectedApiUrl() {
 
 export const DEFAULT_API_URL = getDetectedApiUrl();
 
+export async function resolveActiveBaseUrl() {
+  try {
+    const isPinned = await AsyncStorage.getItem('uos_server_url_pinned');
+    if (isPinned === 'true') {
+      const customUrl = await AsyncStorage.getItem('uos_server_url');
+      if (customUrl) return customUrl;
+    }
+  } catch (_) {}
+  return getDetectedApiUrl();
+}
+
+let onUnauthorizedCallback = null;
+export function setUnauthorizedHandler(cb) {
+  onUnauthorizedCallback = cb;
+}
+
 const api = axios.create({
   baseURL: DEFAULT_API_URL,
-  timeout: 10000,
+  timeout: 15000,
 });
 
 // Load custom API URL only if explicitly pinned by the user
-AsyncStorage.getItem('uos_server_url_pinned')
-  .then(async (isPinned) => {
-    if (isPinned === 'true') {
-      const savedUrl = await AsyncStorage.getItem('uos_server_url');
-      if (savedUrl) {
-        api.defaults.baseURL = savedUrl;
-      }
-    } else {
-      api.defaults.baseURL = getDetectedApiUrl();
-    }
+resolveActiveBaseUrl()
+  .then((url) => {
+    api.defaults.baseURL = url;
   })
   .catch(() => {});
 
@@ -50,19 +59,79 @@ api.interceptors.request.use(
       if (token) {
         config.headers.Authorization = `Bearer ${token}`;
       }
-      const isPinned = await AsyncStorage.getItem('uos_server_url_pinned');
-      if (isPinned === 'true') {
-        const customUrl = await AsyncStorage.getItem('uos_server_url');
-        if (customUrl) {
-          config.baseURL = customUrl;
-        }
-      } else {
-        config.baseURL = getDetectedApiUrl();
-      }
+      config.baseURL = await resolveActiveBaseUrl();
     } catch (_) {}
     return config;
   },
   (error) => Promise.reject(error)
 );
+
+// Auto-handle expired/invalid sessions cleanly on non-login requests
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const reqUrl = error?.config?.url || '';
+    if (error?.response?.status === 401 && !reqUrl.includes('/auth/login')) {
+      if (typeof onUnauthorizedCallback === 'function') {
+        onUnauthorizedCallback();
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
+/**
+ * Reliable React Native multipart/form-data file uploader using native fetch().
+ * Avoids Axios FormData serialization bugs and lets React Native set the exact boundary header.
+ */
+export async function uploadMultipart(endpoint, formData, timeoutMs = 60000) {
+  const baseUrl = await resolveActiveBaseUrl();
+  const token = await AsyncStorage.getItem('uos_token');
+  const cleanBase = baseUrl.replace(/\/+$/, '');
+  const cleanPath = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  const url = `${cleanBase}${cleanPath}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: formData,
+      signal: controller.signal,
+    });
+
+    const rawText = await response.text();
+    let data = {};
+    try {
+      data = rawText ? JSON.parse(rawText) : {};
+    } catch (_) {
+      data = { success: false, message: rawText || `Server returned status ${response.status}` };
+    }
+
+    if (response.status === 401 && typeof onUnauthorizedCallback === 'function') {
+      onUnauthorizedCallback();
+    }
+
+    if (!response.ok || data?.success === false) {
+      const err = new Error(data?.message || `Upload failed with status ${response.status}`);
+      err.response = { status: response.status, data };
+      throw err;
+    }
+
+    return { data };
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error('Upload timed out. Please verify backend server connection and try again.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export default api;

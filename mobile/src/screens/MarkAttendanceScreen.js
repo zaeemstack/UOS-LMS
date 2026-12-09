@@ -17,7 +17,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Haptics from 'expo-haptics';
-import api from '../api/client';
+import api, { uploadMultipart } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 
 export const MarkAttendanceScreen = ({ slotId, onBack }) => {
@@ -282,26 +282,32 @@ FA22-BCS-005,Ayesha Khan,BSCS,${inputSection || 'BSCS-6A'},${inputSession || '20
 
     setImportingStudents(true);
     try {
-      const formData = new FormData();
+      let res;
       if (studentFile) {
+        const formData = new FormData();
         formData.append('file', {
           uri: Platform.OS === 'android' ? studentFile.uri : studentFile.uri.replace('file://', ''),
           name: studentFile.name || 'students.csv',
-          type: studentFile.mimeType || 'text/csv',
+          type: studentFile.mimeType || 'application/octet-stream',
+        });
+        if (slotId) formData.append('slotId', slotId);
+        formData.append('sectionName', inputSection.trim());
+        formData.append('session', inputSession.trim());
+        formData.append('className', inputClassName.trim());
+        if (pastedStudentText.trim()) {
+          formData.append('rawText', pastedStudentText.trim());
+        }
+
+        res = await uploadMultipart('/attendance/import-students', formData, 60000);
+      } else {
+        res = await api.post('/attendance/import-students', {
+          slotId: slotId || '',
+          sectionName: inputSection.trim(),
+          session: inputSession.trim(),
+          className: inputClassName.trim(),
+          rawText: pastedStudentText.trim(),
         });
       }
-      if (slotId) formData.append('slotId', slotId);
-      formData.append('sectionName', inputSection.trim());
-      formData.append('session', inputSession.trim());
-      formData.append('className', inputClassName.trim());
-      if (pastedStudentText.trim()) {
-        formData.append('rawText', pastedStudentText.trim());
-      }
-
-      const res = await api.post('/attendance/import-students', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        timeout: 60000,
-      });
 
       if (res.data?.success) {
         try {

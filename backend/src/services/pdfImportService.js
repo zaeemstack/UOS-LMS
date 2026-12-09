@@ -227,8 +227,11 @@ async function parseAscTimetable(parser, defaultPassword, defaultDeptId, deptMap
 
       const cleanSection = detectAscSectionHeader(items, pageNum);
 
-      // Find or create Section
-      let sectionId = sectionMap.get(cleanSection.toUpperCase().replace(/\s+/g, '-')) || sectionMap.get(cleanSection.toUpperCase());
+      // Find or create Section (matching existing enrolled sections first)
+      let sectionId =
+        sectionMap.get(cleanSection.toUpperCase().replace(/[^A-Z0-9]/g, '')) ||
+        sectionMap.get(cleanSection.toUpperCase().replace(/\s+/g, '-')) ||
+        sectionMap.get(cleanSection.toUpperCase());
       if (!sectionId) {
         const semMatch = cleanSection.match(/(\d+)/);
         const semNum = semMatch ? Math.min(Math.max(parseInt(semMatch[1], 10), 1), 8) : 1;
@@ -387,14 +390,21 @@ export async function importTimetableFromPdf(filePath, versionName = 'v2.0') {
   const [depts, courses, sections, rooms, teacherIndex] = await Promise.all([
     prisma.department.findMany(),
     prisma.course.findMany(),
-    prisma.section.findMany(),
+    prisma.section.findMany({ include: { _count: { select: { students: true } } } }),
     prisma.room.findMany(),
     buildTeacherLookupIndex(),
   ]);
 
+  const sortedSections = [...sections].sort((a, b) => (b._count?.students || 0) - (a._count?.students || 0));
   const deptMap = new Map(depts.map((d) => [d.code.toUpperCase(), d.id]));
   const courseMap = new Map(courses.map((c) => [c.code.toUpperCase(), c.id]));
-  const sectionMap = new Map(sections.map((s) => [s.name.toUpperCase().replace(/\s+/g, '-'), s.id]));
+  const sectionMap = new Map();
+  sortedSections.forEach((s) => {
+    const dashed = s.name.toUpperCase().replace(/\s+/g, '-');
+    const compactKey = s.name.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!sectionMap.has(dashed)) sectionMap.set(dashed, s.id);
+    if (!sectionMap.has(compactKey)) sectionMap.set(compactKey, s.id);
+  });
   const roomMap = new Map(rooms.map((r) => [r.roomNumber.toUpperCase().replace(/\s+/g, '-'), r.id]));
 
   const defaultDeptId =
@@ -417,7 +427,7 @@ export async function importTimetableFromPdf(filePath, versionName = 'v2.0') {
         );
 
         if (hasAscMarker) {
-          return await parseAscTimetable(
+          const ascResult = await parseAscTimetable(
             parser,
             defaultPassword,
             defaultDeptId,
@@ -428,6 +438,10 @@ export async function importTimetableFromPdf(filePath, versionName = 'v2.0') {
             teacherIndex,
             versionName
           );
+          if (ascResult && ascResult.imported > 0) {
+            return ascResult;
+          }
+          console.warn('[PDF Import] aSc grid yielded 0 slots, falling back to generic text parser...');
         }
       }
     }

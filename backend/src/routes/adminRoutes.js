@@ -36,7 +36,7 @@ if (!fs.existsSync('uploads')) {
   fs.mkdirSync('uploads');
 }
 
-// Accept CSV, PDF, and Word (.doc / .docx) files up to 25 MB
+// Accept CSV, PDF, Word (.doc / .docx), and Text files up to 25 MB
 const upload = multer({
   dest: 'uploads/',
   limits: { fileSize: 25 * 1024 * 1024 }, // 25 MB max
@@ -44,19 +44,33 @@ const upload = multer({
     const allowed = [
       'text/csv',
       'text/plain',
+      'text/comma-separated-values',
+      'text/tab-separated-values',
       'application/csv',
+      'application/x-csv',
+      'application/vnd.ms-excel',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'application/pdf',
+      'application/x-pdf',
       'application/msword',                                          // .doc
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document', // .docx
       'application/octet-stream',                                   // generic binary (fallback)
     ];
     const ext = (file.originalname || '').split('.').pop().toLowerCase();
-    const allowedExts = ['csv', 'pdf', 'doc', 'docx', 'txt'];
+    const allowedExts = ['csv', 'pdf', 'doc', 'docx', 'txt', 'tsv'];
+    const mime = (file.mimetype || '').toLowerCase();
 
-    if (allowed.includes(file.mimetype) || allowedExts.includes(ext)) {
+    if (
+      allowed.includes(mime) ||
+      mime.startsWith('text/') ||
+      mime.includes('pdf') ||
+      mime.includes('word') ||
+      mime.includes('csv') ||
+      allowedExts.includes(ext)
+    ) {
       cb(null, true);
     } else {
-      cb(new Error(`Unsupported file type: ${file.mimetype}. Only CSV, PDF, and Word documents are allowed.`));
+      cb(new Error(`Unsupported file type: ${file.mimetype}. Only CSV, PDF, Word, and Text documents are allowed.`));
     }
   },
 });

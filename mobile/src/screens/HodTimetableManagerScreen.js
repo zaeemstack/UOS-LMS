@@ -14,7 +14,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Haptics from 'expo-haptics';
-import api from '../api/client';
+import api, { uploadMultipart } from '../api/client';
 
 const SAMPLE_TIMETABLE_CSV = `Day,StartTime,EndTime,CourseCode,CourseTitle,Section,TeacherName,Room
 MONDAY,08:00,09:00,PHY-101,Mechanics,BS.PHY1-A,Dr. Farooq Aziz,4.1.4
@@ -166,6 +166,17 @@ export const HodTimetableManagerScreen = ({
     if (!studentSection) setStudentSection('BS.PHY1-A');
   };
 
+  const inferMimeType = (file) => {
+    if (file?.mimeType && file.mimeType !== 'application/octet-stream') return file.mimeType;
+    const ext = (file?.name || '').split('.').pop().toLowerCase();
+    if (ext === 'pdf') return 'application/pdf';
+    if (ext === 'docx') return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    if (ext === 'doc') return 'application/msword';
+    if (ext === 'csv') return 'text/csv';
+    if (ext === 'txt') return 'text/plain';
+    return 'application/octet-stream';
+  };
+
   const handleImportStudents = async () => {
     if (!studentFile && !studentPasteText.trim()) {
       Alert.alert(
@@ -179,25 +190,32 @@ export const HodTimetableManagerScreen = ({
     setStudentImportResult(null);
 
     try {
-      const formData = new FormData();
+      let res;
       if (studentFile) {
+        const formData = new FormData();
         formData.append('file', {
           uri: Platform.OS === 'android' ? studentFile.uri : studentFile.uri.replace('file://', ''),
           name: studentFile.name || 'students.csv',
-          type: studentFile.mimeType || 'application/octet-stream',
+          type: inferMimeType(studentFile),
+        });
+        if (targetSectionId) formData.append('targetSectionId', targetSectionId);
+        if (studentClass.trim()) formData.append('className', studentClass.trim());
+        if (studentSemester.trim()) formData.append('semester', studentSemester.trim());
+        if (studentSection.trim()) formData.append('sectionName', studentSection.trim());
+        if (studentSession.trim()) formData.append('session', studentSession.trim());
+        if (studentPasteText.trim()) formData.append('rawText', studentPasteText.trim());
+
+        res = await uploadMultipart('/admin/students/import', formData, 60000);
+      } else {
+        res = await api.post('/admin/students/import', {
+          targetSectionId: targetSectionId || '',
+          className: studentClass.trim(),
+          semester: studentSemester.trim(),
+          sectionName: studentSection.trim(),
+          session: studentSession.trim(),
+          rawText: studentPasteText.trim(),
         });
       }
-      if (targetSectionId) formData.append('targetSectionId', targetSectionId);
-      if (studentClass.trim()) formData.append('className', studentClass.trim());
-      if (studentSemester.trim()) formData.append('semester', studentSemester.trim());
-      if (studentSection.trim()) formData.append('sectionName', studentSection.trim());
-      if (studentSession.trim()) formData.append('session', studentSession.trim());
-      if (studentPasteText.trim()) formData.append('rawText', studentPasteText.trim());
-
-      const res = await api.post('/admin/students/import', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        timeout: 60000,
-      });
 
       if (res.data?.success) {
         try {
@@ -285,23 +303,18 @@ export const HodTimetableManagerScreen = ({
     try {
       let res;
       if (selectedFile) {
-        // Upload chosen file via multipart/form-data
+        // Upload chosen file via native multipart/form-data helper
         const formData = new FormData();
         formData.append('file', {
           uri: Platform.OS === 'android' ? selectedFile.uri : selectedFile.uri.replace('file://', ''),
           name: selectedFile.name || 'timetable.csv',
-          type: selectedFile.mimeType || 'application/octet-stream',
+          type: inferMimeType(selectedFile),
         });
         formData.append('versionCode', versionCode.trim() || 'v2.0');
         formData.append('versionLabel', versionLabel.trim() || 'New Timetable');
         formData.append('archivePrevious', 'true');
 
-        res = await api.post('/admin/import/timetable', formData, {
-          headers: {
-            'Content-Type': 'multipart/form-data',
-          },
-          timeout: 60000,
-        });
+        res = await uploadMultipart('/admin/import/timetable', formData, 60000);
       } else {
         // Manual paste fallback
         res = await api.post('/admin/timetable/paste-import', {

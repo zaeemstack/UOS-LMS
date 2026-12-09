@@ -142,14 +142,21 @@ async function processTimetableEntries(extractedItems, versionName = 'v2.0') {
   const [depts, courses, sections, rooms, teacherIndex] = await Promise.all([
     prisma.department.findMany(),
     prisma.course.findMany(),
-    prisma.section.findMany(),
+    prisma.section.findMany({ include: { _count: { select: { students: true } } } }),
     prisma.room.findMany(),
     buildTeacherLookupIndex(),
   ]);
 
+  const sortedSections = [...sections].sort((a, b) => (b._count?.students || 0) - (a._count?.students || 0));
   const deptMap = new Map(depts.map((d) => [d.code.toUpperCase(), d.id]));
   const courseMap = new Map(courses.map((c) => [c.code.toUpperCase(), c.id]));
-  const sectionMap = new Map(sections.map((s) => [s.name.toUpperCase().replace(/\s+/g, '-'), s.id]));
+  const sectionMap = new Map();
+  sortedSections.forEach((s) => {
+    const dashed = s.name.toUpperCase().replace(/\s+/g, '-');
+    const compactKey = s.name.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!sectionMap.has(dashed)) sectionMap.set(dashed, s.id);
+    if (!sectionMap.has(compactKey)) sectionMap.set(compactKey, s.id);
+  });
   const roomMap = new Map(rooms.map((r) => [r.roomNumber.toUpperCase().replace(/\s+/g, '-'), r.id]));
 
   const defaultDeptId =
@@ -194,7 +201,7 @@ async function processTimetableEntries(extractedItems, versionName = 'v2.0') {
 
       // 3. Section
       const cleanSectionName = (sectionName || 'BSCS-1A').toUpperCase().replace(/\s+/g, '-');
-      let sectionId = sectionMap.get(cleanSectionName);
+      let sectionId = sectionMap.get(cleanSectionName.replace(/[^A-Z0-9]/g, '')) || sectionMap.get(cleanSectionName);
       if (!sectionId) {
         // Guess semester number from section string (e.g. BSCS-6A -> semester 6)
         const semMatch = cleanSectionName.match(/(\d+)/);
@@ -399,15 +406,18 @@ function extractFromTextLines(rawText) {
 /**
  * Main export: Import Timetable from Word (.doc or .docx) file
  */
-export async function importTimetableFromWord(filePath, versionName = 'v2.0') {
-  const ext = path.extname(filePath).toLowerCase();
+export async function importTimetableFromWord(filePath, versionName = 'v2.0', originalName = '') {
+  const ext = path.extname(originalName || filePath).toLowerCase();
   const fileBuffer = fs.readFileSync(filePath);
+  const isZipDocx =
+    ext === '.docx' ||
+    (fileBuffer.length >= 2 && fileBuffer[0] === 0x50 && fileBuffer[1] === 0x4b);
 
-  console.log(`[Word Import] Processing file: ${filePath} (${fileBuffer.length} bytes, ext: ${ext})`);
+  console.log(`[Word Import] Processing file: ${originalName || filePath} (${fileBuffer.length} bytes, ext: ${ext || 'magic'}, docx=${isZipDocx})`);
 
   let items = [];
 
-  if (ext === '.docx') {
+  if (isZipDocx) {
     const { rawText, html } = await extractDocxData(fileBuffer);
 
     // Strategy A: Parse HTML tables if present (best for Word tables)

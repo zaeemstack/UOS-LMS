@@ -114,7 +114,7 @@ export const login = async (req, res) => {
         departmentId: user.departmentId,
       },
       JWT_SECRET,
-      { expiresIn: '12h' }
+      { expiresIn: '7d' }
     );
 
     res.json({

@@ -46,7 +46,7 @@ if (process.env.NODE_ENV === 'production') {
 // Rate Limiting for Auth & Sensitive Endpoints
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 300, // limit each IP to 300 requests per windowMs
+  max: 1000, // allow generous bursts for dashboards & uploads
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -57,7 +57,7 @@ const apiLimiter = rateLimit({
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 20, // limit login attempts to 20 per 15 minutes per IP
+  max: 100, // allow login retries without locking out shared campus Wi-Fi
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -114,7 +114,8 @@ app.use('/api', (req, res) => {
 // Centralized error handler
 app.use((err, req, res, next) => {
   console.error('[Global Error]', err);
-  res.status(err.status || 500).json({
+  const status = err.name === 'MulterError' ? 400 : (err.status || 500);
+  res.status(status).json({
     success: false,
     message: err.message || 'Internal Server Error',
   });

@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Network from 'expo-network';
-import api, { DEFAULT_API_URL, getDetectedApiUrl } from '../api/client';
+import api, { DEFAULT_API_URL, getDetectedApiUrl, setUnauthorizedHandler } from '../api/client';
 
 const AuthContext = createContext(null);
 
@@ -43,6 +43,10 @@ export const AuthProvider = ({ children }) => {
 
     bootstrap();
     checkCampusStatus();
+    setUnauthorizedHandler(() => {
+      logout();
+    });
+    return () => setUnauthorizedHandler(null);
   }, []);
 
   const checkCampusStatus = async () => {

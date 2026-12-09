@@ -26,9 +26,18 @@ export async function importTeachersFromCsv(filePath) {
   const defaultPassword = await getDefaultPasswordHash();
   const rows = [];
 
+  // Auto-detect delimiter (comma, tab, or semicolon) from first non-empty line
+  let separator = ',';
+  try {
+    const firstChunk = fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
+    const firstLine = firstChunk.split(/\r?\n/).find((l) => l.trim().length > 0) || '';
+    if (firstLine.includes('\t')) separator = '\t';
+    else if (firstLine.includes(';') && !firstLine.includes(',')) separator = ';';
+  } catch (_) {}
+
   return new Promise((resolve, reject) => {
     fs.createReadStream(filePath)
-      .pipe(csv())
+      .pipe(csv({ separator }))
       .on('data', (data) => rows.push(data))
       .on('error', (err) => reject(err))
       .on('end', async () => {
@@ -91,9 +100,18 @@ export async function importStudentsFromCsv(filePath) {
   const defaultPassword = await getDefaultPasswordHash();
   const rows = [];
 
+  // Auto-detect delimiter (comma, tab, or semicolon) from first non-empty line
+  let separator = ',';
+  try {
+    const firstChunk = fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
+    const firstLine = firstChunk.split(/\r?\n/).find((l) => l.trim().length > 0) || '';
+    if (firstLine.includes('\t')) separator = '\t';
+    else if (firstLine.includes(';') && !firstLine.includes(',')) separator = ';';
+  } catch (_) {}
+
   return new Promise((resolve, reject) => {
     fs.createReadStream(filePath)
-      .pipe(csv())
+      .pipe(csv({ separator }))
       .on('data', (data) => rows.push(data))
       .on('error', (err) => reject(err))
       .on('end', async () => {
@@ -216,9 +234,18 @@ export async function importTimetableFromCsv(filePath, versionName = 'v2.0') {
   const defaultPassword = await getDefaultPasswordHash();
   const rows = [];
 
+  // Auto-detect delimiter (comma, tab, or semicolon) from first non-empty line
+  let separator = ',';
+  try {
+    const firstChunk = fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
+    const firstLine = firstChunk.split(/\r?\n/).find((l) => l.trim().length > 0) || '';
+    if (firstLine.includes('\t')) separator = '\t';
+    else if (firstLine.includes(';') && !firstLine.includes(',')) separator = ';';
+  } catch (_) {}
+
   return new Promise((resolve, reject) => {
     fs.createReadStream(filePath)
-      .pipe(csv())
+      .pipe(csv({ separator }))
       .on('data', (data) => rows.push(data))
       .on('error', (err) => reject(err))
       .on('end', async () => {
@@ -230,14 +257,23 @@ export async function importTimetableFromCsv(filePath, versionName = 'v2.0') {
           const [depts, courses, sections, rooms, teacherIndex] = await Promise.all([
             prisma.department.findMany(),
             prisma.course.findMany(),
-            prisma.section.findMany(),
+            prisma.section.findMany({
+              include: { _count: { select: { students: true } } },
+            }),
             prisma.room.findMany(),
             buildTeacherLookupIndex(),
           ]);
 
+          // Sort sections so ones with enrolled students come first
+          const sortedSections = [...sections].sort((a, b) => (b._count?.students || 0) - (a._count?.students || 0));
           const deptMap = new Map(depts.map((d) => [d.code.toUpperCase(), d.id]));
           const courseMap = new Map(courses.map((c) => [c.code.toUpperCase(), c.id]));
-          const sectionMap = new Map(sections.map((s) => [`${s.name.toUpperCase()}_${s.academicYear}`, s.id]));
+          const sectionMap = new Map(sortedSections.map((s) => [`${s.name.toUpperCase()}_${s.academicYear}`, s.id]));
+          const sectionByNameMap = new Map();
+          sortedSections.forEach((s) => {
+            const key = s.name.toUpperCase().replace(/[^A-Z0-9]/g, '');
+            if (!sectionByNameMap.has(key)) sectionByNameMap.set(key, s.id);
+          });
           const roomMap = new Map(rooms.map((r) => [r.roomNumber.toUpperCase(), r.id]));
 
           const getCsvCol = (row, keys) => {
@@ -254,13 +290,22 @@ export async function importTimetableFromCsv(filePath, versionName = 'v2.0') {
           for (const row of rows) {
             try {
               const day = (getCsvCol(row, ['dayofweek', 'day']) || 'MONDAY').toUpperCase();
-              const startTime = getCsvCol(row, ['starttime', 'start', 'from']);
-              const endTime = getCsvCol(row, ['endtime', 'end', 'to']);
+              let startTime = getCsvCol(row, ['starttime', 'start', 'from']);
+              let endTime = getCsvCol(row, ['endtime', 'end', 'to']);
+              if (!startTime || !endTime) {
+                const combinedTime = getCsvCol(row, ['time', 'timeslot', 'slot', 'timing']);
+                const tMatch = combinedTime.match(/(\d{1,2}:\d{2})\s*(?:-|–|to|\/)\s*(\d{1,2}:\d{2})/i);
+                if (tMatch) {
+                  startTime = startTime || tMatch[1];
+                  endTime = endTime || tMatch[2];
+                }
+              }
               const courseCode = (getCsvCol(row, ['coursecode', 'subjectcode', 'course', 'subject']) || 'CS-101').toUpperCase();
               const courseTitle = getCsvCol(row, ['coursetitle', 'subjecttitle', 'subjectname', 'title']) || courseCode;
               const sectionName = (getCsvCol(row, ['sectionname', 'section', 'class']) || 'BSCS-1A').toUpperCase();
               const semester = parseInt(getCsvCol(row, ['semester', 'sem']) || '1', 10) || 1;
-              const academicYear = getCsvCol(row, ['academicyear', 'session', 'year']) || '2025-2026';
+              const explicitYear = getCsvCol(row, ['academicyear', 'session', 'year']);
+              const academicYear = explicitYear || '2026-2027';
               const deptCode = (getCsvCol(row, ['departmentcode', 'deptcode', 'dept', 'department']) || 'CS').toUpperCase();
               const teacherName = getCsvCol(row, ['teachername', 'teacher', 'instructorname', 'instructor', 'faculty']);
               const teacherEmail = getCsvCol(row, ['teacheremail', 'email']).toLowerCase();
@@ -292,14 +337,18 @@ export async function importTimetableFromCsv(filePath, versionName = 'v2.0') {
                 courseId = newCourse.id;
               }
 
-              // 2. Resolve Section (supports all 8 semesters × 12 sections)
+              // 2. Resolve Section (prefer existing section with enrolled students when year omitted)
               const sectionKey = `${sectionName}_${academicYear}`;
-              let sectionId = sectionMap.get(sectionKey);
+              const sectionCompact = sectionName.replace(/[^A-Z0-9]/g, '');
+              let sectionId = explicitYear
+                ? (sectionMap.get(sectionKey) || sectionByNameMap.get(sectionCompact))
+                : (sectionByNameMap.get(sectionCompact) || sectionMap.get(sectionKey));
               if (!sectionId) {
                 const newSec = await prisma.section.create({
                   data: { name: sectionName, semester, academicYear, departmentId: deptId },
                 });
                 sectionMap.set(sectionKey, newSec.id);
+                if (!sectionByNameMap.has(sectionCompact)) sectionByNameMap.set(sectionCompact, newSec.id);
                 sectionId = newSec.id;
               }
 
