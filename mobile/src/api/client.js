@@ -1,15 +1,19 @@
 import axios from 'axios';
-import { NativeModules } from 'react-native';
+import { NativeModules, Platform, Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const FALLBACK_API_URL = 'http://192.168.100.226:5000/api';
 
 /**
- * Automatically detects the PC's current LAN Wi-Fi IP from Expo/Metro's bundle URL
- * so switching between Home Wi-Fi, Hotspot, and University Wi-Fi works automatically.
+ * Automatically detects the backend URL:
+ * - On Web: uses the active browser hostname on port 5000 (e.g. http://localhost:5000/api)
+ * - On Mobile (Expo Go): extracts the PC's current LAN Wi-Fi IP from Metro's bundle URL
  */
 export function getDetectedApiUrl() {
   try {
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.hostname) {
+      return `${window.location.protocol === 'https:' ? 'https:' : 'http:'}//${window.location.hostname}:5000/api`;
+    }
     const scriptURL = NativeModules?.SourceCode?.scriptURL;
     if (scriptURL && typeof scriptURL === 'string') {
       const match = scriptURL.match(/^https?:\/\/(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?/i);
@@ -19,6 +23,35 @@ export function getDetectedApiUrl() {
     }
   } catch (_) {}
   return FALLBACK_API_URL;
+}
+
+export function showNotice(title, message) {
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.alert === 'function') {
+    window.alert(`${title}\n\n${message}`);
+  } else {
+    Alert.alert(title, message);
+  }
+}
+
+export async function appendFileToFormData(formData, fieldName, pickedAsset, fallbackName, mimeType) {
+  const fileName = pickedAsset?.name || fallbackName;
+  if (Platform.OS === 'web') {
+    if (pickedAsset?.file instanceof File || pickedAsset?.file instanceof Blob) {
+      formData.append(fieldName, pickedAsset.file, fileName);
+      return;
+    }
+    if (pickedAsset?.uri) {
+      const resp = await fetch(pickedAsset.uri);
+      const blob = await resp.blob();
+      formData.append(fieldName, blob, fileName);
+      return;
+    }
+  }
+  formData.append(fieldName, {
+    uri: Platform.OS === 'android' ? pickedAsset.uri : pickedAsset.uri.replace('file://', ''),
+    name: fileName,
+    type: mimeType || 'application/octet-stream',
+  });
 }
 
 export const DEFAULT_API_URL = getDetectedApiUrl();

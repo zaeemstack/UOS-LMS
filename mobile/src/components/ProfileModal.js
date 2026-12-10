@@ -27,6 +27,14 @@ export const ProfileModal = ({ visible, onClose, user, onSignOut }) => {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     } catch (_) {}
 
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (window.confirm('Are you sure you want to sign out of the University of Sahiwal Attendance Portal?')) {
+        onClose();
+        if (onSignOut) onSignOut();
+      }
+      return;
+    }
+
     Alert.alert(
       'Sign Out Confirmation',
       'Are you sure you want to sign out of the University of Sahiwal Attendance Portal?',

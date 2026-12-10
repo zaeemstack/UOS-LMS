@@ -17,7 +17,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Haptics from 'expo-haptics';
-import api, { uploadMultipart } from '../api/client';
+import api, { uploadMultipart, appendFileToFormData, showNotice } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 
 export const MarkAttendanceScreen = ({ slotId, onBack }) => {
@@ -285,11 +285,7 @@ FA22-BCS-005,Ayesha Khan,BSCS,${inputSection || 'BSCS-6A'},${inputSession || '20
       let res;
       if (studentFile) {
         const formData = new FormData();
-        formData.append('file', {
-          uri: Platform.OS === 'android' ? studentFile.uri : studentFile.uri.replace('file://', ''),
-          name: studentFile.name || 'students.csv',
-          type: studentFile.mimeType || 'application/octet-stream',
-        });
+        await appendFileToFormData(formData, 'file', studentFile, 'students.csv', studentFile.mimeType || 'text/csv');
         if (slotId) formData.append('slotId', slotId);
         formData.append('sectionName', inputSection.trim());
         formData.append('session', inputSession.trim());
@@ -314,7 +310,7 @@ FA22-BCS-005,Ayesha Khan,BSCS,${inputSection || 'BSCS-6A'},${inputSession || '20
           await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         } catch (_) {}
 
-        Alert.alert(
+        showNotice(
           'Students Enrolled!',
           `Successfully enrolled ${res.data.enrolledCount} students into ${inputSection} (${inputSession})!\n\nYour attendance register has been updated.`
         );
@@ -327,7 +323,7 @@ FA22-BCS-005,Ayesha Khan,BSCS,${inputSection || 'BSCS-6A'},${inputSession || '20
       try {
         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       } catch (_) {}
-      Alert.alert('Import Failed', err.response?.data?.message || err.message);
+      showNotice('Import Failed', err.response?.data?.message || err.message);
     } finally {
       setImportingStudents(false);
     }

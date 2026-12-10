@@ -14,7 +14,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Haptics from 'expo-haptics';
-import api, { uploadMultipart } from '../api/client';
+import api, { uploadMultipart, appendFileToFormData, showNotice } from '../api/client';
 
 const SAMPLE_TIMETABLE_CSV = `Day,StartTime,EndTime,CourseCode,CourseTitle,Section,TeacherName,Room
 MONDAY,08:00,09:00,PHY-101,Mechanics,BS.PHY1-A,Dr. Farooq Aziz,4.1.4
@@ -193,11 +193,7 @@ export const HodTimetableManagerScreen = ({
       let res;
       if (studentFile) {
         const formData = new FormData();
-        formData.append('file', {
-          uri: Platform.OS === 'android' ? studentFile.uri : studentFile.uri.replace('file://', ''),
-          name: studentFile.name || 'students.csv',
-          type: inferMimeType(studentFile),
-        });
+        await appendFileToFormData(formData, 'file', studentFile, 'students.csv', inferMimeType(studentFile));
         if (targetSectionId) formData.append('targetSectionId', targetSectionId);
         if (studentClass.trim()) formData.append('className', studentClass.trim());
         if (studentSemester.trim()) formData.append('semester', studentSemester.trim());
@@ -224,7 +220,7 @@ export const HodTimetableManagerScreen = ({
 
         setStudentImportResult(res.data);
         const linkedCount = res.data.linkedSections?.[0]?.activeTimetableSlots ?? 0;
-        Alert.alert(
+        showNotice(
           'Students Added to Classes!',
           `${res.data.enrolledCount} students enrolled into ${res.data.resolvedSection} (Semester ${res.data.resolvedSemester}, ${res.data.resolvedSession}).\n\n` +
             `Automatically synced with ${linkedCount} active timetable class slots!`
@@ -237,7 +233,7 @@ export const HodTimetableManagerScreen = ({
       try {
         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       } catch (_) {}
-      Alert.alert('Student Import Failed', err.response?.data?.message || err.message);
+      showNotice('Student Import Failed', err.response?.data?.message || err.message);
     } finally {
       setSubmittingStudents(false);
     }
@@ -305,11 +301,7 @@ export const HodTimetableManagerScreen = ({
       if (selectedFile) {
         // Upload chosen file via native multipart/form-data helper
         const formData = new FormData();
-        formData.append('file', {
-          uri: Platform.OS === 'android' ? selectedFile.uri : selectedFile.uri.replace('file://', ''),
-          name: selectedFile.name || 'timetable.csv',
-          type: inferMimeType(selectedFile),
-        });
+        await appendFileToFormData(formData, 'file', selectedFile, 'timetable.csv', inferMimeType(selectedFile));
         formData.append('versionCode', versionCode.trim() || 'v2.0');
         formData.append('versionLabel', versionLabel.trim() || 'New Timetable');
         formData.append('archivePrevious', 'true');
@@ -332,7 +324,7 @@ export const HodTimetableManagerScreen = ({
 
         setImportResult(res.data);
         const importedCount = res.data.result?.imported || res.data.importedCount || 'All';
-        Alert.alert(
+        showNotice(
           'Timetable Implemented!',
           `New timetable (${versionCode}) is now LIVE across the university.\n\n${importedCount} class slots activated and teachers updated automatically.\n\nAll previous attendance records remain 100% safe in archive.`
         );
@@ -344,7 +336,7 @@ export const HodTimetableManagerScreen = ({
       try {
         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       } catch (_) {}
-      Alert.alert('Import Failed', err.response?.data?.message || err.message);
+      showNotice('Import Failed', err.response?.data?.message || err.message);
     } finally {
       setSubmitting(false);
     }

@@ -121,6 +121,12 @@ export const TeacherRecordScreen = ({ onBack, onTabChange, activeTab = 'profile'
   }, {});
 
   const handleLogout = () => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (window.confirm('Are you sure you want to sign out of the portal?')) {
+        logout();
+      }
+      return;
+    }
     Alert.alert('Sign Out', 'Are you sure you want to sign out of the portal?', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Sign Out', style: 'destructive', onPress: logout },
