@@ -8,6 +8,7 @@ import {
   resolveOrCreateTeacher,
   sanitizeTeacherCandidate,
 } from '../utils/teacherMatcher.js';
+import { normalizeAscSectionName, sectionMatchKey } from '../utils/sectionNames.js';
 
 // Polyfills required for pdf-parse / pdfjs-dist in headless Node.js
 if (typeof globalThis.DOMMatrix === 'undefined') {
@@ -196,11 +197,7 @@ function detectAscSectionHeader(items, pageNum) {
   });
 
   const rawSection = (cohortMatch || fallback)?.str || `Section P${pageNum}`;
-  return rawSection
-    .replace(/^CS-BS\./i, '')
-    .replace(/^PHY-BS\./i, 'BS.PHY')
-    .replace(/\s+SS$/i, '')
-    .trim() || `P${pageNum}`;
+  return normalizeAscSectionName(rawSection) || `P${pageNum}`;
 }
 
 /**
@@ -228,28 +225,36 @@ async function parseAscTimetable(parser, defaultPassword, defaultDeptId, deptMap
       const cleanSection = detectAscSectionHeader(items, pageNum);
 
       // Find or create Section (matching existing enrolled sections first)
+      const normClean = normalizeAscSectionName(cleanSection);
+      const compactClean = normClean.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const inferredDept = normClean.toUpperCase().includes('PHY') ? 'PHY' : '';
+      const matchKeyClean = sectionMatchKey(normClean, inferredDept);
       let sectionId =
+        sectionMap.get(matchKeyClean) ||
+        sectionMap.get(compactClean) ||
         sectionMap.get(cleanSection.toUpperCase().replace(/[^A-Z0-9]/g, '')) ||
         sectionMap.get(cleanSection.toUpperCase().replace(/\s+/g, '-')) ||
         sectionMap.get(cleanSection.toUpperCase());
       if (!sectionId) {
-        const semMatch = cleanSection.match(/(\d+)/);
+        const semMatch = normClean.match(/(\d+)/);
         const semNum = semMatch ? Math.min(Math.max(parseInt(semMatch[1], 10), 1), 8) : 1;
 
         let deptId = defaultDeptId;
-        if (cleanSection.toUpperCase().includes('PHY') && deptMap.has('PHY')) deptId = deptMap.get('PHY');
-        if (cleanSection.startsWith('IT') && deptMap.has('IT')) deptId = deptMap.get('IT');
-        if (cleanSection.startsWith('SE') && deptMap.has('SE')) deptId = deptMap.get('SE');
+        if (normClean.toUpperCase().includes('PHY') && deptMap.has('PHY')) deptId = deptMap.get('PHY');
+        if (normClean.startsWith('IT') && deptMap.has('IT')) deptId = deptMap.get('IT');
+        if (normClean.startsWith('SE') && deptMap.has('SE')) deptId = deptMap.get('SE');
 
         const newSec = await prisma.section.create({
           data: {
-            name: cleanSection,
+            name: normClean,
             semester: semNum,
-            academicYear: '2025-2026',
+            academicYear: '2026-2027',
             departmentId: deptId,
           },
         });
-        sectionMap.set(cleanSection.toUpperCase().replace(/\s+/g, '-'), newSec.id);
+        sectionMap.set(normClean.toUpperCase().replace(/\s+/g, '-'), newSec.id);
+        sectionMap.set(compactClean, newSec.id);
+        sectionMap.set(matchKeyClean, newSec.id);
         sectionId = newSec.id;
       }
 
@@ -390,7 +395,12 @@ export async function importTimetableFromPdf(filePath, versionName = 'v2.0') {
   const [depts, courses, sections, rooms, teacherIndex] = await Promise.all([
     prisma.department.findMany(),
     prisma.course.findMany(),
-    prisma.section.findMany({ include: { _count: { select: { students: true } } } }),
+    prisma.section.findMany({
+      include: {
+        department: { select: { code: true } },
+        _count: { select: { students: true } },
+      },
+    }),
     prisma.room.findMany(),
     buildTeacherLookupIndex(),
   ]);
@@ -402,8 +412,11 @@ export async function importTimetableFromPdf(filePath, versionName = 'v2.0') {
   sortedSections.forEach((s) => {
     const dashed = s.name.toUpperCase().replace(/\s+/g, '-');
     const compactKey = s.name.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const deptCode = s.department?.code || (s.name.toUpperCase().includes('PHY') ? 'PHY' : '');
+    const smartKey = sectionMatchKey(s.name, deptCode);
     if (!sectionMap.has(dashed)) sectionMap.set(dashed, s.id);
     if (!sectionMap.has(compactKey)) sectionMap.set(compactKey, s.id);
+    if (smartKey && !sectionMap.has(smartKey)) sectionMap.set(smartKey, s.id);
   });
   const roomMap = new Map(rooms.map((r) => [r.roomNumber.toUpperCase().replace(/\s+/g, '-'), r.id]));
 
@@ -522,7 +535,8 @@ export async function importTimetableFromPdf(filePath, versionName = 'v2.0') {
       }
 
       // Section
-      let sectionId = sectionMap.get(sectionName);
+      const secSmartKey = sectionMatchKey(sectionName, sectionName.includes('PHY') ? 'PHY' : '');
+      let sectionId = sectionMap.get(secSmartKey) || sectionMap.get(sectionName.replace(/[^A-Z0-9]/g, '')) || sectionMap.get(sectionName);
       if (!sectionId) {
         const semMatch = sectionName.match(/(\d+)/);
         const semNum = semMatch ? Math.min(Math.max(parseInt(semMatch[1], 10), 1), 8) : 1;
@@ -531,11 +545,12 @@ export async function importTimetableFromPdf(filePath, versionName = 'v2.0') {
           data: {
             name: sectionName,
             semester: semNum,
-            academicYear: '2025-2026',
+            academicYear: '2026-2027',
             departmentId: defaultDeptId,
           },
         });
         sectionMap.set(sectionName, newSec.id);
+        sectionMap.set(secSmartKey, newSec.id);
         sectionId = newSec.id;
       }
 

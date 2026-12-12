@@ -24,6 +24,7 @@ export const MarkAttendanceScreen = ({ slotId, onBack }) => {
   const { user, isCampusNetwork, checkCampusStatus } = useAuth();
   const [slot, setSlot] = useState(null);
   const [students, setStudents] = useState([]);
+  const [rosterError, setRosterError] = useState('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -51,6 +52,7 @@ export const MarkAttendanceScreen = ({ slotId, onBack }) => {
   const fetchRoster = async () => {
     try {
       setLoading(true);
+      setRosterError('');
       const [res] = await Promise.all([
         api.get(`/timetable/slot/${slotId}/roster`),
         checkCampusStatus(),
@@ -60,40 +62,12 @@ export const MarkAttendanceScreen = ({ slotId, onBack }) => {
         setSlot(res.data.slot);
         const roster = res.data.students || [];
 
-        // If backend roster is empty, provide default mock students for live demonstration
-        if (roster.length === 0) {
-          setStudents([
-            { id: '1', fullName: 'Ali Raza', rollNumber: 'FA21-BCS-001', status: 'PRESENT' },
-            { id: '2', fullName: 'Fatima Noor', rollNumber: 'FA21-BCS-005', status: 'PRESENT' },
-            { id: '3', fullName: 'Muhammad Usman', rollNumber: 'FA21-BCS-012', status: 'PRESENT' },
-            { id: '4', fullName: 'Zainab Bibi', rollNumber: 'FA21-BCS-018', status: 'ABSENT' },
-            { id: '5', fullName: 'Hamza Tariq', rollNumber: 'FA21-BCS-024', status: 'PRESENT' },
-            { id: '6', fullName: 'Ayesha Siddiqua', rollNumber: 'FA21-BCS-029', status: 'LATE' },
-            { id: '7', fullName: 'Bilal Ahmed', rollNumber: 'FA21-BCS-033', status: 'PRESENT' },
-            { id: '8', fullName: 'Dua Malik', rollNumber: 'FA21-BCS-041', status: 'PRESENT' },
-          ]);
-        } else {
-          setStudents(
-            roster.map((s, index) => ({
-              ...s,
-              status: s.status || (index === 3 ? 'ABSENT' : index === 5 ? 'LATE' : 'PRESENT'),
-            }))
-          );
-        }
+        setStudents(roster.map((s) => ({ ...s, status: s.status || 'PRESENT' })));
       }
     } catch (err) {
       console.warn('Failed to load roster:', err?.message);
-      // Fallback roster for offline / design testing
-      setStudents([
-        { id: '1', fullName: 'Ali Raza', rollNumber: 'FA21-BCS-001', status: 'PRESENT' },
-        { id: '2', fullName: 'Fatima Noor', rollNumber: 'FA21-BCS-005', status: 'PRESENT' },
-        { id: '3', fullName: 'Muhammad Usman', rollNumber: 'FA21-BCS-012', status: 'PRESENT' },
-        { id: '4', fullName: 'Zainab Bibi', rollNumber: 'FA21-BCS-018', status: 'ABSENT' },
-        { id: '5', fullName: 'Hamza Tariq', rollNumber: 'FA21-BCS-024', status: 'PRESENT' },
-        { id: '6', fullName: 'Ayesha Siddiqua', rollNumber: 'FA21-BCS-029', status: 'LATE' },
-        { id: '7', fullName: 'Bilal Ahmed', rollNumber: 'FA21-BCS-033', status: 'PRESENT' },
-        { id: '8', fullName: 'Dua Malik', rollNumber: 'FA21-BCS-041', status: 'PRESENT' },
-      ]);
+      setRosterError(err.response?.data?.message || 'Could not load class roster. Please try again.');
+      setStudents([]);
     } finally {
       setLoading(false);
     }
@@ -533,7 +507,10 @@ FA22-BCS-005,Ayesha Khan,BSCS,${inputSection || 'BSCS-6A'},${inputSession || '20
             ListEmptyComponent={
               <View style={styles.emptyContainer}>
                 <Ionicons name="people-outline" size={40} color="#94a3b8" />
-                <Text style={styles.emptyText}>No students matched your search.</Text>
+                <Text style={styles.emptyText}>
+                  {rosterError ||
+                    (students.length === 0 ? 'No students enrolled in this class yet.' : 'No students matched your search.')}
+                </Text>
               </View>
             }
           />

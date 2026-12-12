@@ -219,11 +219,16 @@ export const HodTimetableManagerScreen = ({
         } catch (_) {}
 
         setStudentImportResult(res.data);
-        const linkedCount = res.data.linkedSections?.[0]?.activeTimetableSlots ?? 0;
+        const linkedCount = (res.data.linkedSections || []).reduce(
+          (total, section) => total + (section.activeTimetableSlots || 0),
+          0
+        );
         showNotice(
           'Students Added to Classes!',
           `${res.data.enrolledCount} students enrolled into ${res.data.resolvedSection} (Semester ${res.data.resolvedSemester}, ${res.data.resolvedSession}).\n\n` +
-            `Automatically synced with ${linkedCount} active timetable class slots!`
+            (linkedCount > 0
+              ? `Synced with ${linkedCount} active timetable class slots.`
+              : 'No active timetable slots matched this section. Select the timetable section before importing.')
         );
         setStudentFile(null);
         setStudentPasteText('');
@@ -331,6 +336,7 @@ export const HodTimetableManagerScreen = ({
         setSelectedFile(null);
         setPastedText('');
         fetchVersions();
+        fetchSections();
       }
     } catch (err) {
       try {

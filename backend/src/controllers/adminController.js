@@ -1602,7 +1602,9 @@ export const importStudentsByAdmin = async (req, res) => {
 
     res.json({
       success: true,
-      message: `${result.enrolledCount} students enrolled into ${result.resolvedSection} (Sem ${result.resolvedSemester}, ${result.resolvedSession})! All timetable classes for this section now include these students.`,
+      message: result.linkedSections.some((section) => section.activeTimetableSlots > 0)
+        ? `${result.enrolledCount} students enrolled into ${result.resolvedSection} (Sem ${result.resolvedSemester}, ${result.resolvedSession}) and linked to its active timetable classes.`
+        : `${result.enrolledCount} students enrolled into ${result.resolvedSection}, but no active timetable classes matched this section. Select the timetable section before importing.`,
       ...result,
     });
   } catch (err) {

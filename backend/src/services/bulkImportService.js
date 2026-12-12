@@ -6,6 +6,7 @@ import {
   buildTeacherLookupIndex,
   resolveOrCreateTeacher,
 } from '../utils/teacherMatcher.js';
+import { sectionMatchKey } from '../utils/sectionNames.js';
 
 /**
  * Pre-computes a password hash once in memory to avoid hashing 100,000 times.
@@ -258,7 +259,10 @@ export async function importTimetableFromCsv(filePath, versionName = 'v2.0') {
             prisma.department.findMany(),
             prisma.course.findMany(),
             prisma.section.findMany({
-              include: { _count: { select: { students: true } } },
+              include: {
+                department: { select: { code: true } },
+                _count: { select: { students: true } },
+              },
             }),
             prisma.room.findMany(),
             buildTeacherLookupIndex(),
@@ -272,7 +276,9 @@ export async function importTimetableFromCsv(filePath, versionName = 'v2.0') {
           const sectionByNameMap = new Map();
           sortedSections.forEach((s) => {
             const key = s.name.toUpperCase().replace(/[^A-Z0-9]/g, '');
+            const smart = sectionMatchKey(s.name, s.department?.code || '');
             if (!sectionByNameMap.has(key)) sectionByNameMap.set(key, s.id);
+            if (smart && !sectionByNameMap.has(smart)) sectionByNameMap.set(smart, s.id);
           });
           const roomMap = new Map(rooms.map((r) => [r.roomNumber.toUpperCase(), r.id]));
 

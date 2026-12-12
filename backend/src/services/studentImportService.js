@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import bcrypt from 'bcryptjs';
 import prisma from '../config/db.js';
+import { sectionMatchKey } from '../utils/sectionNames.js';
 
 // Polyfills for pdf-parse / pdfjs-dist in headless Node.js
 if (typeof globalThis.DOMMatrix === 'undefined') {
@@ -149,22 +150,24 @@ function parseStructuredRows(rows) {
   let sessionIdx = -1;
   let emailIdx = -1;
 
-  // Locate header row in the first 12 rows
+  // Locate header row in the first 12 rows (must have at least 2 distinct columns)
   for (let i = 0; i < Math.min(rows.length, 12); i++) {
+    if (rows[i].length < 2) continue;
     const cols = rows[i].map((c) => String(c || '').toLowerCase().replace(/[^a-z0-9]/g, ''));
     const rIdx = cols.findIndex((c) =>
       ['rollno', 'rollnumber', 'roll', 'regno', 'registrationno', 'reg', 'seatno', 'urn', 'studentid', 'id'].includes(c) ||
       c.includes('roll') || c.includes('regno')
     );
-    const nIdx = cols.findIndex((c) =>
-      ['fullname', 'studentname', 'name', 'student', 'candidatename'].includes(c) ||
-      (c.includes('name') && !c.includes('father') && !c.includes('class') && !c.includes('section') && !c.includes('file'))
+    const nIdx = cols.findIndex((c, idx) =>
+      idx !== rIdx &&
+      (['fullname', 'studentname', 'name', 'student', 'candidatename'].includes(c) ||
+        (c.includes('name') && !c.includes('father') && !c.includes('class') && !c.includes('section') && !c.includes('file')))
     );
 
-    if (rIdx >= 0 || nIdx >= 0) {
+    if (rIdx >= 0 && nIdx >= 0) {
       headerIdx = i;
-      rollIdx = rIdx >= 0 ? rIdx : 0;
-      nameIdx = nIdx >= 0 ? nIdx : (rollIdx === 0 ? 1 : 0);
+      rollIdx = rIdx;
+      nameIdx = nIdx;
       classIdx = cols.findIndex((c) => ['class', 'classname', 'program', 'degree', 'dept', 'department', 'departmentcode'].includes(c));
       secIdx = cols.findIndex((c) => ['section', 'sectionname', 'sec'].includes(c));
       semIdx = cols.findIndex((c) => ['semester', 'sem'].includes(c));
@@ -187,13 +190,24 @@ function parseStructuredRows(rows) {
     if (headerIdx >= 0) {
       const orig = rows[i].map((c) => String(c || '').trim());
       rollNumber = orig[rollIdx] || '';
-      fullName = orig[nameIdx] || '';
+      const hasTrailingMetaCols = [classIdx, secIdx, semIdx, sessionIdx, emailIdx].some((idx) => idx > nameIdx);
+      if (!hasTrailingMetaCols && orig.length > nameIdx + 1 && nameIdx > rollIdx) {
+        fullName = orig.slice(nameIdx).filter(Boolean).join(' ');
+      } else {
+        fullName = orig[nameIdx] || '';
+      }
     } else {
-      // Heuristic without header row: find roll-like token and name-like token
-      const rollCol = cols.find((c) => /\d/.test(c) && /^[A-Za-z0-9.\-_/]{4,25}$/.test(c) && !/^20\d{2}[-–]20\d{2}$/.test(c));
-      const nameCol = cols.find((c) => c !== rollCol && /[A-Za-z]{2,}/.test(c) && !/\d{3,}/.test(c) && !/^(class|section|semester|session|university)/i.test(c));
-      rollNumber = rollCol || '';
-      fullName = nameCol || '';
+      // Heuristic without header row: find roll-like token and join remaining name tokens
+      const rollColIdx = cols.findIndex((c) => /\d/.test(c) && /^[A-Za-z0-9.\-_/]{4,25}$/.test(c) && !/^20\d{2}[-–]20\d{2}$/.test(c));
+      const rollCol = rollColIdx >= 0 ? cols[rollColIdx] : '';
+      const nameParts = cols.filter((c, idx) =>
+        idx !== rollColIdx &&
+        /[A-Za-z]{2,}/.test(c) &&
+        !/\d{3,}/.test(c) &&
+        !/^(class|section|semester|session|university)/i.test(c)
+      );
+      rollNumber = rollCol;
+      fullName = nameParts.join(' ');
     }
 
     // Skip repeated header rows or non-student summary rows
@@ -225,8 +239,8 @@ function parseUnstructuredTextLines(rawText) {
   const seenRolls = new Set();
 
   // Common University Roll Number formats:
-  // BS-PHY-26-01, FA22-BCS-001, F25-PHY-001, 2026-UOS-PHY-01, BSCS22001, 24-PHY-15, S25-PHY-12
-  const ROLL_REGEX = /\b((?:[A-Z]{1,6}\d{0,4}[-/._][A-Z0-9]{1,8}(?:[-/._][A-Z0-9]{1,6})+)|(?:\d{2,4}[-/][A-Z]{2,8}[-/]\d{1,5})|(?:[A-Z]{2,6}[-/]?\d{4,8}))\b/i;
+  // 26010301-001, BS-PHY-26-01, FA22-BCS-001, F25-PHY-001, 2026-UOS-PHY-01, BSCS22001, 24-PHY-15
+  const ROLL_REGEX = /\b((?:\d{4,10}[-/]\d{1,5})|(?:[A-Z]{1,6}\d{0,4}[-/._][A-Z0-9]{1,8}(?:[-/._][A-Z0-9]{1,6})+)|(?:\d{2,4}[-/][A-Z]{2,8}[-/]\d{1,5})|(?:[A-Z]{2,6}[-/]?\d{4,8}))\b/i;
 
   for (const line of lines) {
     if (/^(university|department|class\s*:|semester\s*:|section\s*:|session\s*:|sr\.?\s*no|roll\s*no)/i.test(line)) {
@@ -248,7 +262,7 @@ function parseUnstructuredTextLines(rawText) {
     if (!rollMatch) continue;
 
     const rollNumber = rollMatch[1].toUpperCase();
-    if (/^20\d{2}[-/]20?\d{2}$/.test(rollNumber)) continue; // skip session like 2025-2026
+    if (/^20\d{2}[-/]20\d{2}$/.test(rollNumber)) continue; // skip session like 2025-2026
 
     // Remove leading serial number and the roll number itself to isolate Student Name
     let remaining = line
@@ -449,7 +463,7 @@ async function resolveOrCreateTargetSection({
 }) {
   if (targetSectionId) {
     const direct = sections.find((s) => s.id === targetSectionId);
-    if (direct) return direct;
+    if (direct && (direct._count?.slots > 0 || !sectionName)) return direct;
   }
 
   const dept = resolveDepartment(depts, className, sectionName);
@@ -458,51 +472,73 @@ async function resolveOrCreateTargetSection({
   const cleanClass = String(className || '').trim();
   const semNum = semester ? Math.min(Math.max(parseInt(semester, 10), 1), 8) : null;
 
-  // Build candidate compact names (e.g. class="BS Physics", sem=1, sec="A" -> "BSPHY1A", "PHY1A")
+  // Build candidate compact names (e.g. class="BS Physics", sem=1, sec="A" -> "BSPHY1A", "MPHILPHY1SS")
   const candidates = new Set();
-  if (cleanSection) candidates.add(compact(cleanSection));
+  const isMphil = /m\.?phil/i.test(`${cleanClass} ${cleanSection}`);
+  const isPhd = /\bph\.?d\b/i.test(`${cleanClass} ${cleanSection}`);
+  const prefixProgram = isMphil ? 'MPHIL' : isPhd ? 'PHD' : 'BS';
+
+  if (cleanSection) {
+    candidates.add(compact(cleanSection));
+    candidates.add(sectionMatchKey(cleanSection, deptCode));
+  }
+  if (isMphil) {
+    candidates.add(`MPHIL${deptCode}${semNum || 1}SS`);
+    candidates.add(`MPHIL${deptCode}${semNum || 1}`);
+  }
+  if (isPhd) {
+    candidates.add(`PHD${deptCode}${semNum || 1}SS`);
+    candidates.add(`PHD${deptCode}${semNum || 1}`);
+  }
   if (cleanClass && semNum && cleanSection && cleanSection.length <= 3) {
     candidates.add(compact(`${cleanClass}${semNum}${cleanSection}`));
-    candidates.add(compact(`BS${deptCode}${semNum}${cleanSection}`));
+    candidates.add(compact(`${prefixProgram}${deptCode}${semNum}${cleanSection}`));
   } else if (semNum && cleanSection && cleanSection.length <= 3) {
-    candidates.add(compact(`BS${deptCode}${semNum}${cleanSection}`));
+    candidates.add(compact(`${prefixProgram}${deptCode}${semNum}${cleanSection}`));
     candidates.add(compact(`${deptCode}${semNum}${cleanSection}`));
   }
   if (cleanClass && cleanSection && !compact(cleanSection).includes(compact(cleanClass))) {
     candidates.add(compact(`${cleanClass}${cleanSection}`));
   }
 
-  // Score existing sections (prioritizing those used in active timetable slots!)
+  // Score existing sections (strongly preferring sections with active timetable slots!)
   let bestSection = null;
   let bestScore = 0;
 
   for (const sec of sections) {
     let score = 0;
-    const secCompact = compact(sec.name);
+    const secRawCompact = compact(sec.name);
+    const secCompact = sectionMatchKey(sec.name, deptCode);
     const activeSlots = sec._count?.slots || 0;
 
-    if (candidates.has(secCompact)) {
+    if (candidates.has(secCompact) || candidates.has(secRawCompact)) {
       score += 100;
-    } else if (cleanSection && secCompact.includes(compact(cleanSection)) && compact(cleanSection).length >= 4) {
+    } else if (cleanSection && (secCompact.includes(compact(cleanSection)) || secRawCompact.includes(compact(cleanSection))) && compact(cleanSection).length >= 4) {
       score += 70;
     }
 
-    // Match by Dept + Semester + trailing Section Letter (e.g. "A" matches "BS.PHY1-A")
+    // Match by Dept + Semester + trailing Section Letter (e.g. "A" matches "BS.PHY1-A" AND "BS.PHYPHY1 A M")
     if (score === 0 && cleanSection.length <= 2) {
       const letter = cleanSection.toUpperCase();
       const sameDept = !dept || sec.departmentId === dept.id || secCompact.includes(deptCode);
       const sameSem = !semNum || sec.semester === semNum;
-      const endsWithLetter = letter ? new RegExp(`[-\\s]${letter}$`, 'i').test(sec.name.trim()) : true;
-      if (sameDept && sameSem && endsWithLetter) {
+      const cleanedSecName = sec.name.replace(/\s+(?:M|SS)$/i, '').trim();
+      const endsWithLetter = letter ? new RegExp(`[-\\s]${letter}$`, 'i').test(cleanedSecName) : true;
+      const matchesProgram = isMphil
+        ? /MPHIL/i.test(sec.name)
+        : isPhd
+          ? /PHD/i.test(sec.name)
+          : !/MPHIL|PHD/i.test(sec.name);
+      if (sameDept && sameSem && endsWithLetter && matchesProgram) {
         score += 75;
       }
     }
 
-    // Prefer sections matching semester & academicYear & having active timetable slots
+    // Strongly prefer sections that have active timetable slots so students appear in teacher rosters!
     if (score > 0) {
       if (semNum && sec.semester === semNum) score += 10;
       if (session && sec.academicYear === session) score += 10;
-      if (activeSlots > 0) score += 25;
+      if (activeSlots > 0) score += 50;
       if (score > bestScore) {
         bestScore = score;
         bestSection = sec;
@@ -601,11 +637,10 @@ export async function importStudentsUniversal({
   const effectiveSemester = semester ? parseInt(semester, 10) : fileMeta.semester;
   const effectiveSession = (session || fileMeta.session || '').trim();
 
-  // 2. Parse student rows (try structured table rows first, then unstructured lines)
-  let studentRows = parseStructuredRows(tableRows);
-  if (studentRows.length === 0) {
-    studentRows = parseUnstructuredTextLines(extractedText);
-  }
+  // 2. Parse student rows (try both structured tables and line-by-line roll extraction, keeping richer result)
+  const structuredRows = parseStructuredRows(tableRows);
+  const lineRows = parseUnstructuredTextLines(extractedText);
+  const studentRows = lineRows.length > structuredRows.length ? lineRows : structuredRows;
 
   if (studentRows.length === 0) {
     throw new Error(

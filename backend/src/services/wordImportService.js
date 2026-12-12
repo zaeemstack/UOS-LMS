@@ -7,6 +7,7 @@ import {
   isRoomLikeText,
   resolveOrCreateTeacher,
 } from '../utils/teacherMatcher.js';
+import { sectionMatchKey } from '../utils/sectionNames.js';
 
 let cachedDefaultPasswordHash = null;
 async function getDefaultPasswordHash() {
@@ -142,7 +143,12 @@ async function processTimetableEntries(extractedItems, versionName = 'v2.0') {
   const [depts, courses, sections, rooms, teacherIndex] = await Promise.all([
     prisma.department.findMany(),
     prisma.course.findMany(),
-    prisma.section.findMany({ include: { _count: { select: { students: true } } } }),
+    prisma.section.findMany({
+      include: {
+        department: { select: { code: true } },
+        _count: { select: { students: true } },
+      },
+    }),
     prisma.room.findMany(),
     buildTeacherLookupIndex(),
   ]);
@@ -154,8 +160,10 @@ async function processTimetableEntries(extractedItems, versionName = 'v2.0') {
   sortedSections.forEach((s) => {
     const dashed = s.name.toUpperCase().replace(/\s+/g, '-');
     const compactKey = s.name.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const smart = sectionMatchKey(s.name, s.department?.code || '');
     if (!sectionMap.has(dashed)) sectionMap.set(dashed, s.id);
     if (!sectionMap.has(compactKey)) sectionMap.set(compactKey, s.id);
+    if (smart && !sectionMap.has(smart)) sectionMap.set(smart, s.id);
   });
   const roomMap = new Map(rooms.map((r) => [r.roomNumber.toUpperCase().replace(/\s+/g, '-'), r.id]));
 
