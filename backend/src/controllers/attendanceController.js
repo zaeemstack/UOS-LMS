@@ -14,10 +14,22 @@ import { importStudentsUniversal } from '../services/studentImportService.js';
  */
 export const submitDualAttendance = async (req, res) => {
   try {
-    const { slotId, studentAttendances, biometricVerified, biometricType, routerMac, teacherPassword } = req.body;
+    const {
+      slotId,
+      studentAttendances,
+      records,
+      biometricVerified,
+      biometricType,
+      biometricVerification,
+      routerMac,
+      teacherPassword,
+    } = req.body;
+    const attendanceList = Array.isArray(studentAttendances) ? studentAttendances : records;
+    const isBioVerified = Boolean(biometricVerified ?? biometricVerification?.verified);
+    const resolvedBioType = biometricType || biometricVerification?.method || null;
     const clientIp = req.clientIp;
 
-    if (!slotId || !Array.isArray(studentAttendances) || studentAttendances.length === 0) {
+    if (!slotId || !Array.isArray(attendanceList) || attendanceList.length === 0) {
       return res.status(400).json({
         success: false,
         message: 'Invalid payload: slotId and student attendance list are required.',
@@ -122,8 +134,8 @@ export const submitDualAttendance = async (req, res) => {
             userAgent: req.headers['user-agent'] || 'Web Portal',
             connectedRouterIp: slot.room?.routerIp || clientIp,
             connectedRouterMac: slot.room?.routerMac || routerMac || null,
-            biometricVerified: !!biometricVerified,
-            biometricType: biometricType || (biometricVerified ? 'WEBAUTHN_FINGERPRINT' : null),
+            biometricVerified: isBioVerified,
+            biometricType: resolvedBioType || (isBioVerified ? 'WEBAUTHN_FINGERPRINT' : null),
             sessionStatus: 'COMPLETED',
             isLocked: false,
           },
@@ -144,8 +156,8 @@ export const submitDualAttendance = async (req, res) => {
             userAgent: req.headers['user-agent'] || 'Web Portal',
             connectedRouterIp: slot.room?.routerIp || clientIp,
             connectedRouterMac: slot.room?.routerMac || routerMac || null,
-            biometricVerified: !!biometricVerified,
-            biometricType: biometricType || (biometricVerified ? 'WEBAUTHN_FINGERPRINT' : null),
+            biometricVerified: isBioVerified,
+            biometricType: resolvedBioType || (isBioVerified ? 'WEBAUTHN_FINGERPRINT' : null),
             sessionStatus: 'COMPLETED',
             isLocked: false,
           },
@@ -153,7 +165,7 @@ export const submitDualAttendance = async (req, res) => {
       }
 
       // Create Student Attendance records
-      const studentDataToInsert = studentAttendances.map((s) => ({
+      const studentDataToInsert = attendanceList.map((s) => ({
         attendanceSessionId: sessionRecord.id,
         studentId: s.studentId,
         status: s.status || 'PRESENT',
@@ -169,9 +181,9 @@ export const submitDualAttendance = async (req, res) => {
     });
 
     // 6. Compute metrics
-    const presentCount = studentAttendances.filter((s) => s.status === 'PRESENT').length;
-    const absentCount = studentAttendances.filter((s) => s.status === 'ABSENT').length;
-    const lateCount = studentAttendances.filter((s) => s.status === 'LATE').length;
+    const presentCount = attendanceList.filter((s) => s.status === 'PRESENT').length;
+    const absentCount = attendanceList.filter((s) => s.status === 'ABSENT').length;
+    const lateCount = attendanceList.filter((s) => s.status === 'LATE').length;
 
     // 7. Emit Live Real-Time Dashboard Notification via WebSocket
     broadcastAttendanceSubmission({
@@ -185,7 +197,7 @@ export const submitDualAttendance = async (req, res) => {
       clientIp: clientIp,
       markedAt: now.toISOString(),
       studentStats: {
-        total: studentAttendances.length,
+        total: attendanceList.length,
         present: presentCount,
         absent: absentCount,
         late: lateCount,
@@ -210,7 +222,7 @@ export const submitDualAttendance = async (req, res) => {
           campusIpRecorded: clientIp,
         },
         studentAttendance: {
-          totalMarked: studentAttendances.length,
+          totalMarked: attendanceList.length,
           present: presentCount,
           absent: absentCount,
           late: lateCount,
