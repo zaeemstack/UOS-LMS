@@ -2,7 +2,16 @@ import axios from 'axios';
 import { NativeModules, Platform, Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const FALLBACK_API_URL = 'http://192.168.100.226:5000/api';
+const FALLBACK_API_URL = 'http://10.137.128.105:5000/api';
+
+function extractLanApiUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const match = rawUrl.match(/https?:\/\/(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?/i);
+  if (match && match[1] && match[1] !== '127.0.0.1' && match[1] !== '0.0.0.0') {
+    return `http://${match[1]}:5000/api`;
+  }
+  return null;
+}
 
 /**
  * Automatically detects the backend URL:
@@ -14,13 +23,15 @@ export function getDetectedApiUrl() {
     if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.hostname) {
       return `${window.location.protocol === 'https:' ? 'https:' : 'http:'}//${window.location.hostname}:5000/api`;
     }
-    const scriptURL = NativeModules?.SourceCode?.scriptURL;
-    if (scriptURL && typeof scriptURL === 'string') {
-      const match = scriptURL.match(/^https?:\/\/(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?/i);
-      if (match && match[1] && match[1] !== '127.0.0.1' && match[1] !== '0.0.0.0') {
-        return `http://${match[1]}:5000/api`;
-      }
-    }
+    const sourceCode = NativeModules?.SourceCode;
+    const scriptURL =
+      sourceCode?.scriptURL ||
+      (typeof sourceCode?.getConstants === 'function' ? sourceCode.getConstants()?.scriptURL : null);
+    const fromScript = extractLanApiUrl(scriptURL);
+    if (fromScript) return fromScript;
+
+    const fromStack = extractLanApiUrl(new Error().stack);
+    if (fromStack) return fromStack;
   } catch (_) {}
   return FALLBACK_API_URL;
 }
@@ -114,8 +125,8 @@ api.interceptors.response.use(
 );
 
 /**
- * Reliable React Native multipart/form-data file uploader using native fetch().
- * Avoids Axios FormData serialization bugs and lets React Native set the exact boundary header.
+ * Reliable React Native & Web multipart/form-data file uploader using XMLHttpRequest.
+ * Avoids Expo SDK 58 winter fetch() rejecting React Native { uri, name, type } FormData parts.
  */
 export async function uploadMultipart(endpoint, formData, timeoutMs = 60000) {
   const baseUrl = await resolveActiveBaseUrl();
@@ -124,47 +135,48 @@ export async function uploadMultipart(endpoint, formData, timeoutMs = 60000) {
   const cleanPath = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   const url = `${cleanBase}${cleanPath}`;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-  try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: formData,
-      signal: controller.signal,
-    });
-
-    const rawText = await response.text();
-    let data = {};
-    try {
-      data = rawText ? JSON.parse(rawText) : {};
-    } catch (_) {
-      data = { success: false, message: rawText || `Server returned status ${response.status}` };
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.timeout = timeoutMs;
+    xhr.setRequestHeader('Accept', 'application/json');
+    if (token) {
+      xhr.setRequestHeader('Authorization', `Bearer ${token}`);
     }
 
-    if (response.status === 401 && typeof onUnauthorizedCallback === 'function') {
-      onUnauthorizedCallback();
-    }
+    xhr.onload = () => {
+      const rawText = xhr.responseText || '';
+      let data = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch (_) {
+        data = { success: false, message: rawText || `Server returned status ${xhr.status}` };
+      }
 
-    if (!response.ok || data?.success === false) {
-      const err = new Error(data?.message || `Upload failed with status ${response.status}`);
-      err.response = { status: response.status, data };
-      throw err;
-    }
+      if (xhr.status === 401 && typeof onUnauthorizedCallback === 'function') {
+        onUnauthorizedCallback();
+      }
 
-    return { data };
-  } catch (err) {
-    if (err?.name === 'AbortError') {
-      throw new Error('Upload timed out. Please verify backend server connection and try again.');
-    }
-    throw err;
-  } finally {
-    clearTimeout(timer);
-  }
+      if (xhr.status < 200 || xhr.status >= 300 || data?.success === false) {
+        const err = new Error(data?.message || `Upload failed with status ${xhr.status}`);
+        err.response = { status: xhr.status, data };
+        reject(err);
+        return;
+      }
+
+      resolve({ data });
+    };
+
+    xhr.onerror = () => {
+      reject(new Error(`Network error while uploading to ${url}. Ensure backend is running and phone + PC are on the same Wi-Fi.`));
+    };
+
+    xhr.ontimeout = () => {
+      reject(new Error('Upload timed out. Please verify backend server connection and try again.'));
+    };
+
+    xhr.send(formData);
+  });
 }
 
 export default api;
