@@ -57,7 +57,7 @@ const upload = multer({
       'application/octet-stream',                                   // generic binary (fallback)
     ];
     const ext = (file.originalname || '').split('.').pop().toLowerCase();
-    const allowedExts = ['csv', 'pdf', 'doc', 'docx', 'txt', 'tsv'];
+    const allowedExts = ['csv', 'pdf', 'doc', 'docx', 'xlsx', 'xls', 'txt', 'tsv'];
     const mime = (file.mimetype || '').toLowerCase();
 
     if (
@@ -65,6 +65,8 @@ const upload = multer({
       mime.startsWith('text/') ||
       mime.includes('pdf') ||
       mime.includes('word') ||
+      mime.includes('spreadsheet') ||
+      mime.includes('excel') ||
       mime.includes('csv') ||
       allowedExts.includes(ext)
     ) {
