@@ -295,10 +295,124 @@ function parseUnstructuredTextLines(rawText) {
   return students;
 }
 
+function decodeXmlEntities(str) {
+  return String(str || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(parseInt(dec, 10)));
+}
+
+function colRefToIndex(ref) {
+  const letters = String(ref || '').match(/^[A-Z]+/i)?.[0]?.toUpperCase() || '';
+  let idx = 0;
+  for (let i = 0; i < letters.length; i++) {
+    idx = idx * 26 + (letters.charCodeAt(i) - 64);
+  }
+  return Math.max(idx - 1, 0);
+}
+
 /**
- * Extracts rawText + row arrays from CSV, TXT, PDF, DOC, or DOCX files.
+ * Extracts table rows and raw text from an .xlsx workbook buffer using jszip.
+ */
+async function extractXlsxData(fileBuffer) {
+  const JSZip = (await import('jszip')).default || (await import('jszip'));
+  const zip = await JSZip.loadAsync(fileBuffer);
+
+  const sharedStrings = [];
+  const ssFile = zip.file('xl/sharedStrings.xml');
+  if (ssFile) {
+    const ssXml = await ssFile.async('string');
+    const siRegex = /<si\b[^>]*>([\s\S]*?)<\/si>/gi;
+    const tRegex = /<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/gi;
+    let siMatch;
+    while ((siMatch = siRegex.exec(ssXml)) !== null) {
+      let combined = '';
+      let tMatch;
+      tRegex.lastIndex = 0;
+      while ((tMatch = tRegex.exec(siMatch[1])) !== null) {
+        if (tMatch[1]) combined += decodeXmlEntities(tMatch[1]);
+      }
+      sharedStrings.push(combined);
+    }
+  }
+
+  const sheetPaths = Object.keys(zip.files)
+    .filter((name) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(name))
+    .sort((a, b) => {
+      const na = parseInt(a.match(/sheet(\d+)\.xml/i)?.[1] || '0', 10);
+      const nb = parseInt(b.match(/sheet(\d+)\.xml/i)?.[1] || '0', 10);
+      return na - nb;
+    });
+
+  const tableRows = [];
+  const textLines = [];
+
+  for (const sheetPath of sheetPaths) {
+    const sheetXml = await zip.file(sheetPath).async('string');
+    const rowRegex = /<row\b[^>]*>([\s\S]*?)<\/row>/gi;
+    const cellRegex = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/gi;
+    let rowMatch;
+
+    while ((rowMatch = rowRegex.exec(sheetXml)) !== null) {
+      const cells = [];
+      let cellMatch;
+      cellRegex.lastIndex = 0;
+
+      while ((cellMatch = cellRegex.exec(rowMatch[1])) !== null) {
+        const attrs = cellMatch[1];
+        const inner = cellMatch[2] || '';
+        const ref = attrs.match(/\br="([^"]+)"/i)?.[1] || '';
+        const type = attrs.match(/\bt="([^"]+)"/i)?.[1] || '';
+        const colIdx = ref ? colRefToIndex(ref) : cells.length;
+
+        let value = '';
+        if (type === 'inlineStr') {
+          const tParts = [...inner.matchAll(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/gi)];
+          value = tParts.map((m) => decodeXmlEntities(m[1] || '')).join('');
+        } else if (inner) {
+          const vRaw = inner.match(/<v\b[^>]*>([\s\S]*?)<\/v>/i)?.[1];
+          if (vRaw !== undefined) {
+            if (type === 's') {
+              value = sharedStrings[parseInt(vRaw, 10)] ?? '';
+            } else {
+              value = decodeXmlEntities(vRaw);
+            }
+          }
+        }
+
+        const trimmed = String(value).replace(/\s+/g, ' ').trim();
+        if (trimmed) {
+          cells[colIdx] = trimmed;
+        }
+      }
+
+      const normalizedRow = Array.from({ length: cells.length }, (_, i) => cells[i] || '');
+      if (normalizedRow.some((c) => c.length > 0)) {
+        tableRows.push(normalizedRow);
+        textLines.push(normalizedRow.filter(Boolean).join(' | '));
+      }
+    }
+  }
+
+  return { rawText: textLines.join('\n'), tableRows };
+}
+
+/**
+ * Extracts rawText + row arrays from CSV, TXT, PDF, DOC, DOCX, or XLSX files.
  */
 async function extractStudentDocumentData(fileBuffer, ext) {
+  if (ext === '.xlsx') {
+    try {
+      return await extractXlsxData(fileBuffer);
+    } catch (err) {
+      console.warn('[Student XLSX Import] jszip parse error:', err.message);
+    }
+  }
+
   if (ext === '.pdf') {
     let rawText = '';
     const tableRows = [];
