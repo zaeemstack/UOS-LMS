@@ -5,6 +5,7 @@ import {
   Text,
   TouchableOpacity,
   FlatList,
+  ScrollView,
   ActivityIndicator,
   Modal,
   TextInput,
@@ -158,18 +159,16 @@ export const MarkAttendanceScreen = ({ slotId, onBack }) => {
 
       // Submit attendance to backend
       setSubmitting(true);
+      const bioType = bioMode === 'FACE' ? 'NATIVE_BIOMETRIC_FACE' : 'NATIVE_BIOMETRIC_THUMB';
       const payload = {
         slotId,
         teacherPassword: teacherPassword.trim(),
-        records: students.map((s) => ({
+        studentAttendances: students.map((s) => ({
           studentId: s.id,
           status: s.status,
         })),
-        biometricVerification: {
-          verified: true,
-          method: bioMode === 'FACE' ? 'NATIVE_BIOMETRIC_FACE' : 'NATIVE_BIOMETRIC_THUMB',
-          timestamp: new Date().toISOString(),
-        },
+        biometricVerified: true,
+        biometricType: bioType,
       };
 
       const res = await api.post('/attendance/submit', payload);

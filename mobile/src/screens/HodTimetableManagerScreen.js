@@ -170,6 +170,8 @@ export const HodTimetableManagerScreen = ({
     if (file?.mimeType && file.mimeType !== 'application/octet-stream') return file.mimeType;
     const ext = (file?.name || '').split('.').pop().toLowerCase();
     if (ext === 'pdf') return 'application/pdf';
+    if (ext === 'xlsx') return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    if (ext === 'xls') return 'application/vnd.ms-excel';
     if (ext === 'docx') return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
     if (ext === 'doc') return 'application/msword';
     if (ext === 'csv') return 'text/csv';

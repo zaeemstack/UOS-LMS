@@ -283,7 +283,7 @@ export const LoginScreen = () => {
                 style={styles.serverConfigInput}
                 value={customIp}
                 onChangeText={setCustomIp}
-                placeholder="http://192.168.100.226:5000/api"
+                placeholder="http://10.137.128.105:5000/api"
                 placeholderTextColor="#94a3b8"
                 autoCapitalize="none"
               />
