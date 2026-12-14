@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { getNetworkDiagnostics, getClientIp, isIpInRoomSubnet } from '../utils/ipUtils.js';
 import prisma from '../config/db.js';
 import { requireAuth, requireRole } from '../middlewares/authMiddleware.js';
+import { logAdminAction } from '../utils/auditLogger.js';
 
 const router = Router();
 
@@ -87,6 +88,7 @@ router.post('/rooms', requireAuth, requireRole('ADMIN', 'HOD'), async (req, res)
       message: `Classroom ${room.roomNumber} created successfully.`,
       room,
     });
+    logAdminAction(req, { action: 'ROOM_CREATED', targetType: 'Room', targetId: room.id, details: { roomNumber: room.roomNumber } });
   } catch (err) {
     console.error('Error creating room:', err);
     res.status(500).json({ success: false, message: 'Failed to create room.' });
@@ -100,6 +102,7 @@ router.delete('/rooms/:id', requireAuth, requireRole('ADMIN'), async (req, res) 
   try {
     const { id } = req.params;
     await prisma.room.delete({ where: { id } });
+    await logAdminAction(req, { action: 'ROOM_DELETED', targetType: 'Room', targetId: id });
     res.json({ success: true, message: 'Classroom deleted successfully.' });
   } catch (err) {
     console.error('Error deleting room:', err);
@@ -132,6 +135,7 @@ router.put('/rooms/:id', requireAuth, requireRole('ADMIN', 'HOD'), async (req, r
       message: `Room ${updated.roomNumber} router geofence updated successfully.`,
       room: updated,
     });
+    logAdminAction(req, { action: 'ROOM_UPDATED', targetType: 'Room', targetId: updated.id, details: { roomNumber: updated.roomNumber } });
   } catch (err) {
     console.error('Error updating room router:', err);
     res.status(500).json({ success: false, message: 'Failed to update room router configuration.' });

@@ -31,8 +31,30 @@ export const AuthProvider = ({ children }) => {
         const savedToken = await AsyncStorage.getItem('uos_token');
         const savedUser = await AsyncStorage.getItem('uos_user');
         if (savedToken && savedUser) {
-          setToken(savedToken);
-          setUser(JSON.parse(savedUser));
+          api.defaults.headers.common.Authorization = `Bearer ${savedToken}`;
+          try {
+            const meRes = await api.get('/auth/me', { timeout: 6000 });
+            if (meRes.data?.success && meRes.data?.user) {
+              setToken(savedToken);
+              setUser(meRes.data.user);
+              await AsyncStorage.setItem('uos_user', JSON.stringify(meRes.data.user));
+            } else {
+              await AsyncStorage.multiRemove(['uos_token', 'uos_user']);
+              delete api.defaults.headers.common.Authorization;
+            }
+          } catch (verifyErr) {
+            const status = verifyErr?.response?.status;
+            if (status === 401 || status === 403) {
+              await AsyncStorage.multiRemove(['uos_token', 'uos_user']);
+              delete api.defaults.headers.common.Authorization;
+              setToken(null);
+              setUser(null);
+            } else {
+              // Transient network error on startup: keep token so API requests can retry when online
+              setToken(savedToken);
+              setUser(JSON.parse(savedUser));
+            }
+          }
         }
       } catch (err) {
         console.warn('Failed to load session:', err);

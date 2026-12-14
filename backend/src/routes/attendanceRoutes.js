@@ -8,6 +8,7 @@ import {
 } from '../controllers/attendanceController.js';
 import { requireAuth } from '../middlewares/authMiddleware.js';
 import { ipFenceMiddleware } from '../middlewares/ipFenceMiddleware.js';
+import { uploadFileFilter } from '../utils/fileUploadSecurity.js';
 import multer from 'multer';
 import fs from 'fs';
 
@@ -19,6 +20,7 @@ if (!fs.existsSync('uploads')) {
 const upload = multer({
   dest: 'uploads/',
   limits: { fileSize: 15 * 1024 * 1024 }, // 15 MB max
+  fileFilter: uploadFileFilter,
 });
 
 const router = Router();

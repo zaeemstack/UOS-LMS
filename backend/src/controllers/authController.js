@@ -2,7 +2,11 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import prisma from '../config/db.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'uos_academic_perimeter_super_secret_jwt_key_2025';
+const JWT_SECRET =
+  process.env.JWT_SECRET ||
+  (process.env.NODE_ENV === 'production'
+    ? (() => { throw new Error('FATAL: JWT_SECRET must be set in production environment.'); })()
+    : 'uos_academic_perimeter_super_secret_jwt_key_2025');
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MINS = 15;
 

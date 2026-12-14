@@ -29,29 +29,30 @@ export function getConfiguredCampusSubnets() {
 export function getClientIp(req) {
   let ip = null;
 
-  // 1. Check X-Forwarded-For (take the first leftmost client IP)
-  const forwarded = req.headers['x-forwarded-for'];
-  if (forwarded) {
-    const list = forwarded.split(',');
-    ip = list[0].trim();
+  // Only trust reverse-proxy forwarding headers when explicitly deployed behind a trusted proxy
+  const trustProxy = process.env.TRUST_PROXY === 'true';
+  if (trustProxy) {
+    const forwarded = req.headers['x-forwarded-for'];
+    if (forwarded) {
+      const list = String(forwarded).split(',');
+      ip = list[0].trim();
+    }
+    if (!ip && req.headers['x-real-ip']) {
+      ip = String(req.headers['x-real-ip']).trim();
+    }
   }
 
-  // 2. Check X-Real-IP
-  if (!ip && req.headers['x-real-ip']) {
-    ip = req.headers['x-real-ip'].trim();
-  }
-
-  // 3. Fallback to socket remote address or req.ip
+  // Direct socket / Express req.ip
   if (!ip) {
     ip = req.socket?.remoteAddress || req.connection?.remoteAddress || req.ip;
   }
 
-  // 4. Normalize IPv4-mapped IPv6 address (e.g. ::ffff:192.168.1.1 -> 192.168.1.1)
+  // Normalize IPv4-mapped IPv6 address (e.g. ::ffff:192.168.1.1 -> 192.168.1.1)
   if (ip && ip.startsWith('::ffff:')) {
     ip = ip.replace('::ffff:', '');
   }
 
-  // 5. Normalize IPv6 loopback (::1) if needed
+  // Normalize IPv6 loopback (::1) if needed
   if (ip === '::1') {
     ip = '127.0.0.1';
   }

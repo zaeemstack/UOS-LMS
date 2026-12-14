@@ -1,4 +1,5 @@
 import prisma from '../config/db.js';
+import { escapeCsvCell, isWithinHodDepartmentScope } from '../utils/securityHelpers.js';
 
 /**
  * Generate Comprehensive Attendance Report
@@ -240,20 +241,20 @@ export const exportAttendanceReportCsv = async (req, res) => {
           const status = pct >= 75 ? 'ELIGIBLE' : 'SHORT ATTENDANCE (DETAINED)';
 
           csvRows.push([
-            `"${section.department.name}"`,
+            escapeCsvCell(section.department.name),
             section.semester,
-            `"${section.name}"`,
-            `"${slot.course.code}"`,
-            `"${slot.course.title}"`,
-            `"${slot.teacher.fullName}"`,
-            `"${student.employeeOrRollId}"`,
-            `"${student.fullName}"`,
+            escapeCsvCell(section.name),
+            escapeCsvCell(slot.course.code),
+            escapeCsvCell(slot.course.title),
+            escapeCsvCell(slot.teacher.fullName),
+            escapeCsvCell(student.employeeOrRollId),
+            escapeCsvCell(student.fullName),
             totalSessions,
             presentCount,
             absentCount,
             lateCount,
-            `"${pct}%"`,
-            `"${status}"`,
+            escapeCsvCell(`${pct}%`),
+            escapeCsvCell(status),
           ].join(','));
         });
       }
@@ -545,6 +546,13 @@ export const exportSingleTeacherSemesterCsv = async (req, res) => {
       return res.status(404).send('Faculty member not found.');
     }
 
+    if (!isWithinHodDepartmentScope(req.user, [teacher.departmentId])) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden: You can only export records for faculty in your own department.',
+      });
+    }
+
     // Flatten all sessions marked by this teacher
     const allSessions = [];
     teacher.taughtSlots.forEach((slot) => {
@@ -558,7 +566,7 @@ export const exportSingleTeacherSemesterCsv = async (req, res) => {
 
     allSessions.sort((a, b) => new Date(a.session.teacherMarkedAt) - new Date(b.session.teacherMarkedAt));
 
-    const escapeCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const escapeCsv = escapeCsvCell;
 
     const csvRows = [];
 

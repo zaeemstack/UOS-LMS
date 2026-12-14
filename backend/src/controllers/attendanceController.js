@@ -6,6 +6,7 @@ import { isIpInCampusSubnet, isIpInRoomSubnet } from '../utils/ipUtils.js';
 import { broadcastAttendanceSubmission } from '../services/websocketService.js';
 import emailService from '../services/emailService.js';
 import { importStudentsUniversal } from '../services/studentImportService.js';
+import { validateUploadedFileSignature, safeUnlink } from '../utils/fileUploadSecurity.js';
 
 /**
  * Dual Attendance Submission Controller:
@@ -78,6 +79,29 @@ export const submitDualAttendance = async (req, res) => {
 
     if (req.user.role === 'TEACHER' && slot.teacherId !== req.user.id) {
       return res.status(403).json({ success: false, message: 'You are not assigned as instructor for this slot.' });
+    }
+
+    // Verify submitted student IDs belong to this class section and statuses are valid enum values
+    const ALLOWED_STATUSES = new Set(['PRESENT', 'ABSENT', 'LATE', 'EXCUSED']);
+    const enrolled = await prisma.studentSection.findMany({
+      where: { sectionId: slot.sectionId },
+      select: { studentId: true },
+    });
+    const enrolledIds = new Set(enrolled.map((e) => e.studentId));
+    const sanitizedAttendanceList = [];
+    for (const entry of attendanceList) {
+      if (!entry?.studentId || !enrolledIds.has(entry.studentId)) {
+        return res.status(403).json({
+          success: false,
+          message: 'Invalid student attendance payload: one or more students are not enrolled in this section.',
+        });
+      }
+      const normStatus = String(entry.status || 'PRESENT').toUpperCase().trim();
+      sanitizedAttendanceList.push({
+        studentId: entry.studentId,
+        status: ALLOWED_STATUSES.has(normStatus) ? normStatus : 'PRESENT',
+        remarks: entry.remarks ? String(entry.remarks).slice(0, 200) : null,
+      });
     }
 
     // 2b. University Campus Network Verified
@@ -165,11 +189,11 @@ export const submitDualAttendance = async (req, res) => {
       }
 
       // Create Student Attendance records
-      const studentDataToInsert = attendanceList.map((s) => ({
+      const studentDataToInsert = sanitizedAttendanceList.map((s) => ({
         attendanceSessionId: sessionRecord.id,
         studentId: s.studentId,
-        status: s.status || 'PRESENT',
-        remarks: s.remarks || null,
+        status: s.status,
+        remarks: s.remarks,
         recordedAt: now,
       }));
 
@@ -181,9 +205,9 @@ export const submitDualAttendance = async (req, res) => {
     });
 
     // 6. Compute metrics
-    const presentCount = attendanceList.filter((s) => s.status === 'PRESENT').length;
-    const absentCount = attendanceList.filter((s) => s.status === 'ABSENT').length;
-    const lateCount = attendanceList.filter((s) => s.status === 'LATE').length;
+    const presentCount = sanitizedAttendanceList.filter((s) => s.status === 'PRESENT').length;
+    const absentCount = sanitizedAttendanceList.filter((s) => s.status === 'ABSENT').length;
+    const lateCount = sanitizedAttendanceList.filter((s) => s.status === 'LATE').length;
 
     // 7. Emit Live Real-Time Dashboard Notification via WebSocket
     broadcastAttendanceSubmission({
@@ -313,6 +337,13 @@ export const createOverrideRequest = async (req, res) => {
 
     if (!slot) {
       return res.status(404).json({ success: false, message: 'Slot not found.' });
+    }
+
+    if (req.user.role === 'TEACHER' && slot.teacherId !== teacherId) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden: You can only request overrides for your own assigned classes.',
+      });
     }
 
     const deptId = slot.teacher.departmentId || slot.course.departmentId;
@@ -487,8 +518,34 @@ export const importStudentsForClass = async (req, res) => {
     if (!tempFilePath && (!rawText || !rawText.trim()) && !Array.isArray(req.body.students)) {
       return res.status(400).json({
         success: false,
-        message: 'Please select a student list file (.csv, .pdf, .doc, .docx, .txt) or provide student data.',
+        message: 'Please select a student list file (.csv, .pdf, .doc, .docx, .xlsx, .txt) or provide student data.',
       });
+    }
+
+    // Stop IDOR: Teachers may only import students into their own assigned timetable slot
+    if (req.user.role === 'TEACHER') {
+      if (!slotId) {
+        safeUnlink(tempFilePath);
+        return res.status(403).json({
+          success: false,
+          message: 'Forbidden: Teachers must specify their assigned class slot to update its roster.',
+        });
+      }
+      const ownedSlot = await prisma.timetableSlot.findUnique({
+        where: { id: slotId },
+        select: { teacherId: true },
+      });
+      if (!ownedSlot || ownedSlot.teacherId !== req.user.id) {
+        safeUnlink(tempFilePath);
+        return res.status(403).json({
+          success: false,
+          message: 'Forbidden: You are not assigned to this class slot.',
+        });
+      }
+    }
+
+    if (tempFilePath) {
+      validateUploadedFileSignature(tempFilePath, req.file?.originalname || '');
     }
 
     if (Array.isArray(req.body.students)) {
@@ -519,11 +576,7 @@ export const importStudentsForClass = async (req, res) => {
       session: bodySession || '',
     });
 
-    if (tempFilePath) {
-      try {
-        fs.unlinkSync(tempFilePath);
-      } catch (_) {}
-    }
+    safeUnlink(tempFilePath);
 
     res.json({
       success: true,
@@ -531,11 +584,7 @@ export const importStudentsForClass = async (req, res) => {
       ...result,
     });
   } catch (err) {
-    if (tempFilePath) {
-      try {
-        fs.unlinkSync(tempFilePath);
-      } catch (_) {}
-    }
+    safeUnlink(tempFilePath);
     console.error('Error in importStudentsForClass:', err);
     res.status(400).json({ success: false, message: err.message || 'Failed to import student roster.' });
   }

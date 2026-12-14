@@ -3,8 +3,10 @@ import bcrypt from 'bcryptjs';
 import { evaluateSlotStatus } from '../services/lockEngineService.js';
 import { broadcastSlotUnlocked, broadcastTimetableUpdated } from '../services/websocketService.js';
 import emailService from '../services/emailService.js';
-import { FACULTY_CREDENTIALS } from '../config/facultyCredentialsMap.js';
 import { buildTeacherLookupIndex, resolveOrCreateTeacher } from '../utils/teacherMatcher.js';
+import { validateUploadedFileSignature, safeUnlink } from '../utils/fileUploadSecurity.js';
+import { logAdminAction } from '../utils/auditLogger.js';
+import { isWithinHodDepartmentScope } from '../utils/securityHelpers.js';
 
 const DAYS_MAP = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
 
@@ -162,11 +164,15 @@ export const overrideSlotLock = async (req, res) => {
 
     const slot = await prisma.timetableSlot.findUnique({
       where: { id: slotId },
-      include: { teacher: true, course: true },
+      include: { teacher: true, course: true, section: true },
     });
 
     if (!slot) {
       return res.status(404).json({ success: false, message: 'Slot not found.' });
+    }
+
+    if (!isWithinHodDepartmentScope(req.user, [slot.course?.departmentId, slot.section?.departmentId, slot.teacher?.departmentId])) {
+      return res.status(403).json({ success: false, message: 'Forbidden: Slot belongs to another department.' });
     }
 
     // Upsert session to set override
@@ -214,6 +220,13 @@ export const overrideSlotLock = async (req, res) => {
       overrideReason: reason,
       adminName: req.user.fullName,
       unlockedAt: now.toISOString(),
+    });
+
+    await logAdminAction(req, {
+      action: 'OVERRIDE_GRANTED',
+      targetType: 'TimetableSlot',
+      targetId: slotId,
+      details: { courseCode: slot.course.code, reason },
     });
 
     res.json({
@@ -369,21 +382,43 @@ export const getPerimeterAuditLogs = async (req, res) => {
 };
 
 /**
+ * Admin Action Audit Logs (ADMIN only):
+ * Inspect all privileged Admin / HOD actions.
+ */
+export const getAdminAuditLogs = async (req, res) => {
+  try {
+    const logs = await prisma.adminAuditLog.findMany({
+      orderBy: { timestamp: 'desc' },
+      take: 150,
+    });
+    res.json({ success: true, logs });
+  } catch (err) {
+    console.error('Error fetching admin action logs:', err);
+    res.status(500).json({ success: false, message: 'Failed to fetch admin action logs.' });
+  }
+};
+
+/**
  * Get Metadata for Timetable Management (Teachers, Courses, Sections, Rooms)
  */
 export const getTimetableMetadata = async (req, res) => {
   try {
+    const hodDeptId = req.user.role === 'HOD' ? req.user.departmentId : null;
+    const deptFilter = hodDeptId ? { departmentId: hodDeptId } : {};
+
     const [teachers, courses, sections, rooms] = await Promise.all([
       prisma.user.findMany({
-        where: { role: 'TEACHER', isActive: true },
+        where: { role: 'TEACHER', isActive: true, ...deptFilter },
         select: { id: true, fullName: true, employeeOrRollId: true, email: true },
         orderBy: { fullName: 'asc' },
       }),
       prisma.course.findMany({
+        where: deptFilter,
         select: { id: true, code: true, title: true },
         orderBy: { code: 'asc' },
       }),
       prisma.section.findMany({
+        where: deptFilter,
         select: { id: true, name: true, semester: true },
         orderBy: { name: 'asc' },
       }),
@@ -394,7 +429,18 @@ export const getTimetableMetadata = async (req, res) => {
     ]);
 
     const allSlots = await prisma.timetableSlot.findMany({
-      where: { isActive: true },
+      where: {
+        isActive: true,
+        ...(hodDeptId
+          ? {
+              OR: [
+                { course: { departmentId: hodDeptId } },
+                { section: { departmentId: hodDeptId } },
+                { teacher: { departmentId: hodDeptId } },
+              ],
+            }
+          : {}),
+      },
       include: {
         teacher: { select: { fullName: true } },
         course: { select: { code: true, title: true } },
@@ -429,6 +475,20 @@ export const createTimetableSlot = async (req, res) => {
       });
     }
 
+    const [courseObj, sectionObj, teacherObj] = await Promise.all([
+      prisma.course.findUnique({ where: { id: courseId }, select: { departmentId: true } }),
+      prisma.section.findUnique({ where: { id: sectionId }, select: { departmentId: true } }),
+      prisma.user.findUnique({ where: { id: teacherId }, select: { departmentId: true } }),
+    ]);
+
+    if (!courseObj || !sectionObj || !teacherObj) {
+      return res.status(404).json({ success: false, message: 'Referenced teacher, course, or section not found.' });
+    }
+
+    if (!isWithinHodDepartmentScope(req.user, [courseObj.departmentId, sectionObj.departmentId, teacherObj.departmentId])) {
+      return res.status(403).json({ success: false, message: 'Forbidden: Cannot schedule slots for another department.' });
+    }
+
     const newSlot = await prisma.timetableSlot.create({
       data: {
         teacherId,
@@ -445,6 +505,13 @@ export const createTimetableSlot = async (req, res) => {
         section: { select: { name: true } },
         room: { select: { roomNumber: true } },
       },
+    });
+
+    await logAdminAction(req, {
+      action: 'SLOT_CREATED',
+      targetType: 'TimetableSlot',
+      targetId: newSlot.id,
+      details: { dayOfWeek: newSlot.dayOfWeek, startTime: newSlot.startTime, courseId, sectionId },
     });
 
     res.json({
@@ -464,6 +531,18 @@ export const createTimetableSlot = async (req, res) => {
 export const deleteTimetableSlot = async (req, res) => {
   try {
     const { slotId } = req.params;
+    const slot = await prisma.timetableSlot.findUnique({
+      where: { id: slotId },
+      include: { course: true, section: true, teacher: true },
+    });
+
+    if (!slot) {
+      return res.status(404).json({ success: false, message: 'Timetable slot not found.' });
+    }
+
+    if (!isWithinHodDepartmentScope(req.user, [slot.course?.departmentId, slot.section?.departmentId, slot.teacher?.departmentId])) {
+      return res.status(403).json({ success: false, message: 'Forbidden: Slot belongs to another department.' });
+    }
 
     // Delete associated attendances first
     await prisma.studentAttendance.deleteMany({
@@ -474,6 +553,13 @@ export const deleteTimetableSlot = async (req, res) => {
     });
     await prisma.timetableSlot.delete({
       where: { id: slotId },
+    });
+
+    await logAdminAction(req, {
+      action: 'SLOT_DELETED',
+      targetType: 'TimetableSlot',
+      targetId: slotId,
+      details: { courseCode: slot.course?.code, section: slot.section?.name },
     });
 
     res.json({ success: true, message: 'Timetable slot deleted successfully.' });
@@ -530,6 +616,10 @@ export const handleBulkImport = async (req, res) => {
   const versionLabel = (req.body?.versionLabel || `Timetable ${versionName}`).trim();
 
   try {
+    if (filePath) {
+      validateUploadedFileSignature(filePath, req.file?.originalname || '');
+    }
+
     let result;
     if (type === 'teachers') {
       result = await importTeachersFromCsv(filePath);
@@ -598,21 +688,27 @@ export const handleBulkImport = async (req, res) => {
         });
       }
     } else {
+      safeUnlink(filePath);
       return res.status(400).json({ success: false, message: 'Invalid import type.' });
     }
 
     // Clean up uploaded temporary file
-    try {
-      fs.unlinkSync(filePath);
-    } catch (_) {}
+    safeUnlink(filePath);
 
     if (result.imported === 0) {
       return res.status(422).json({
         success: false,
-        message: `No timetable records were imported. Found ${result.total || 0} candidate rows, but none matched the required timetable format (Day, Time, Course, Section, Teacher, Room).`,
+        message: `No ${type} records were imported. Found ${result.total || 0} candidate rows, but none matched the required format.`,
         result,
       });
     }
+
+    await logAdminAction(req, {
+      action: `BULK_IMPORT_${type.toUpperCase()}`,
+      targetType: type,
+      targetId: type === 'timetable' ? versionName : null,
+      details: { imported: result.imported, total: result.total, file: req.file?.originalname || 'rawText' },
+    });
 
     res.json({
       success: true,
@@ -620,16 +716,18 @@ export const handleBulkImport = async (req, res) => {
       result,
     });
   } catch (err) {
-    try {
-      fs.unlinkSync(filePath);
-    } catch (_) {}
+    safeUnlink(filePath);
     console.error('Bulk import error:', err);
-    res.status(500).json({ success: false, message: 'Bulk import failed: ' + err.message });
+    res.status(400).json({ success: false, message: 'Bulk import failed: ' + err.message });
   }
 };
 
 export const downloadTemplate = (req, res) => {
-  const { type } = req.params;
+  const ALLOWED_TEMPLATES = new Set(['teachers', 'students', 'timetable']);
+  const type = String(req.params.type || '').toLowerCase().trim();
+  if (!ALLOWED_TEMPLATES.has(type)) {
+    return res.status(400).json({ success: false, message: 'Invalid template type.' });
+  }
   const fileName = `${type}_sample.csv`;
   const filePath = path.resolve('templates', fileName);
 
@@ -702,6 +800,10 @@ export const reviewOverrideRequest = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Override request not found.' });
     }
 
+    if (!isWithinHodDepartmentScope(req.user, [request.departmentId])) {
+      return res.status(403).json({ success: false, message: 'Forbidden: Override request belongs to another department.' });
+    }
+
     const updatedRequest = await prisma.overrideRequest.update({
       where: { id: requestId },
       data: {
@@ -772,6 +874,13 @@ export const reviewOverrideRequest = async (req, res) => {
       }).catch((emailErr) => console.error('[Email Dispatcher Error]', emailErr));
     }
 
+    await logAdminAction(req, {
+      action: `OVERRIDE_${status}`,
+      targetType: 'OverrideRequest',
+      targetId: requestId,
+      details: { teacherId: request.teacherId, status },
+    });
+
     res.json({
       success: true,
       message: `Override request has been ${status.toLowerCase()} by HOD.`,
@@ -821,7 +930,6 @@ export const getAllUsers = async (req, res) => {
     const formattedUsers = users.map(u => ({
       ...u,
       username: u.email.split('@')[0],
-      generatedPassword: FACULTY_CREDENTIALS[u.email] || '••••••••',
       _count: {
         ...u._count,
         timetableSlots: u._count?.taughtSlots || 0,
@@ -842,10 +950,10 @@ export const resetUserPassword = async (req, res) => {
   try {
     const { userId, newPassword } = req.body;
 
-    if (!userId || !newPassword) {
+    if (!userId || !newPassword || String(newPassword).length < 6) {
       return res.status(400).json({
         success: false,
-        message: 'User ID and new password are required.',
+        message: 'User ID and a new password (minimum 6 characters) are required.',
       });
     }
 
@@ -864,6 +972,13 @@ export const resetUserPassword = async (req, res) => {
         failedAttempts: 0,
         lockedUntil: null,
       },
+    });
+
+    await logAdminAction(req, {
+      action: 'PASSWORD_RESET',
+      targetType: 'User',
+      targetId: userId,
+      details: { targetEmail: targetUser.email, targetRole: targetUser.role },
     });
 
     res.json({
@@ -907,6 +1022,16 @@ export const createUser = async (req, res) => {
       });
     }
 
+    const ALLOWED_ROLES = new Set(['TEACHER', 'HOD', 'ADMIN', 'STUDENT']);
+    const requestedRole = String(role || 'TEACHER').toUpperCase().trim();
+    if (!ALLOWED_ROLES.has(requestedRole)) {
+      return res.status(400).json({ success: false, message: 'Invalid role specified.' });
+    }
+
+    if (String(password).length < 6) {
+      return res.status(400).json({ success: false, message: 'Password must be at least 6 characters.' });
+    }
+
     const normalizedEmail = email.toLowerCase().trim();
     const cleanId = employeeOrRollId.trim();
 
@@ -934,12 +1059,29 @@ export const createUser = async (req, res) => {
         fullName: fullName.trim(),
         email: normalizedEmail,
         employeeOrRollId: cleanId,
-        role: role || 'TEACHER',
+        role: requestedRole,
         departmentId: departmentId || null,
         passwordHash,
         isActive: true,
       },
-      include: { department: true },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        employeeOrRollId: true,
+        role: true,
+        departmentId: true,
+        isActive: true,
+        department: { select: { id: true, name: true, code: true } },
+        createdAt: true,
+      },
+    });
+
+    await logAdminAction(req, {
+      action: 'USER_CREATED',
+      targetType: 'User',
+      targetId: newUser.id,
+      details: { email: newUser.email, role: newUser.role },
     });
 
     res.status(201).json({
@@ -964,6 +1106,11 @@ export const deleteUser = async (req, res) => {
     }
 
     await prisma.user.delete({ where: { id: userId } });
+    await logAdminAction(req, {
+      action: 'USER_DELETED',
+      targetType: 'User',
+      targetId: userId,
+    });
     res.json({ success: true, message: 'User deleted successfully.' });
   } catch (err) {
     console.error('Error deleting user:', err);
@@ -1211,6 +1358,13 @@ export const purgeAttendanceRecords = async (req, res) => {
       `[ACADEMIC RESET] ${req.user.fullName} (${req.user.role}) initiated fresh start: Purged ${result.sessionsCount} sessions, ${result.studentLogsCount} student logs, ${result.overridesCount} overrides.`
     );
 
+    await logAdminAction(req, {
+      action: 'ATTENDANCE_PURGED',
+      targetType: 'AttendanceSession',
+      targetId: deptId || 'ALL',
+      details: result,
+    });
+
     res.json({
       success: true,
       message: `Fresh start complete! Successfully wiped ${result.sessionsCount} sessions and ${result.studentLogsCount} student attendance records. Teachers and timetable schedules remain untouched.`,
@@ -1235,12 +1389,20 @@ export const getTeacherAttendanceRecordsForAdmin = async (req, res) => {
         fullName: true,
         employeeOrRollId: true,
         email: true,
+        departmentId: true,
         department: { select: { name: true, code: true } },
       },
     });
 
     if (!teacher) {
       return res.status(404).json({ success: false, message: 'Teacher not found.' });
+    }
+
+    if (!isWithinHodDepartmentScope(req.user, [teacher.departmentId])) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden: Teacher belongs to another department.',
+      });
     }
 
     const sessions = await prisma.attendanceSession.findMany({
@@ -1518,10 +1680,7 @@ export const getAdminSections = async (req, res) => {
   try {
     const whereClause = {};
     if (req.user.role === 'HOD' && req.user.departmentId) {
-      whereClause.OR = [
-        { departmentId: req.user.departmentId },
-        { slots: { some: { isActive: true } } },
-      ];
+      whereClause.departmentId = req.user.departmentId;
     }
 
     const sections = await prisma.section.findMany({
@@ -1583,6 +1742,28 @@ export const importStudentsByAdmin = async (req, res) => {
       });
     }
 
+    if (tempFilePath) {
+      validateUploadedFileSignature(tempFilePath, req.file?.originalname || '');
+    }
+
+    if (targetSectionId.trim() && req.user.role === 'HOD') {
+      const targetSec = await prisma.section.findUnique({
+        where: { id: targetSectionId.trim() },
+        select: { departmentId: true },
+      });
+      if (!targetSec) {
+        safeUnlink(tempFilePath);
+        return res.status(404).json({ success: false, message: 'Target section not found.' });
+      }
+      if (!isWithinHodDepartmentScope(req.user, [targetSec.departmentId])) {
+        safeUnlink(tempFilePath);
+        return res.status(403).json({
+          success: false,
+          message: 'Access denied: Cannot import students into another department section.',
+        });
+      }
+    }
+
     const result = await importStudentsUniversal({
       filePath: tempFilePath,
       originalName: req.file?.originalname || '',
@@ -1594,11 +1775,18 @@ export const importStudentsByAdmin = async (req, res) => {
       session: session.trim(),
     });
 
-    if (tempFilePath) {
-      try {
-        fs.unlinkSync(tempFilePath);
-      } catch (_) {}
-    }
+    safeUnlink(tempFilePath);
+
+    await logAdminAction(req, {
+      action: 'STUDENT_IMPORT',
+      targetType: 'Section',
+      targetId: result.resolvedSection,
+      details: {
+        enrolledCount: result.enrolledCount,
+        semester: result.resolvedSemester,
+        session: result.resolvedSession,
+      },
+    });
 
     res.json({
       success: true,
