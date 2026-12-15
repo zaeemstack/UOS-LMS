@@ -18,24 +18,7 @@ import { useAuth } from '../context/AuthContext';
 
 export const HodOverviewScreen = ({ onBack, onTabChange, activeTab = 'requests' }) => {
   const { user } = useAuth();
-  const [requests, setRequests] = useState([
-    {
-      id: 'req-1',
-      teacherName: 'Dr. Farooq Ahmad',
-      slotInfo: 'CS-302 · 08:00 slot · Late by 42m',
-      reason: 'Power failure in CS Block delayed class start. Lab practical started at 08:35.',
-      status: 'PENDING',
-      timestamp: 'Today, 08:45 AM',
-    },
-    {
-      id: 'req-2',
-      teacherName: 'Ms. Shumaila Fatima',
-      slotInfo: 'MTH-101 · 09:00 slot · Late by 20m',
-      reason: 'Campus connectivity glitch prevented initial Wi-Fi handshake.',
-      status: 'PENDING',
-      timestamp: 'Today, 09:22 AM',
-    },
-  ]);
+  const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [actionLoadingId, setActionLoadingId] = useState(null);
@@ -44,20 +27,23 @@ export const HodOverviewScreen = ({ onBack, onTabChange, activeTab = 'requests' 
     try {
       setLoading(true);
       const res = await api.get('/admin/override-requests');
-      if (res.data?.success && res.data.requests?.length > 0) {
+      if (res.data?.success) {
+        const list = res.data.requests || [];
         setRequests(
-          res.data.requests.map((r) => ({
+          list.map((r) => ({
             id: r.id,
             teacherName: r.teacher?.fullName || r.teacherName || 'Faculty Member',
-            slotInfo: `${r.slot?.course?.code || 'Course'} · ${r.slot?.startTime || '08:00'} slot · Late`,
+            slotInfo: `${r.timetableSlot?.course?.code || r.slot?.course?.code || 'Course'} · ${r.timetableSlot?.startTime || r.slot?.startTime || ''} slot`,
             reason: r.reason || 'Late attendance unlock requested.',
             status: r.status || 'PENDING',
-            timestamp: 'Today',
+            timestamp: r.requestedAt ? new Date(r.requestedAt).toLocaleString() : '—',
           }))
         );
+      } else {
+        setRequests([]);
       }
     } catch (_) {
-      // Keep initial demo requests if endpoint not accessible or empty
+      setRequests([]);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -76,15 +62,11 @@ export const HodOverviewScreen = ({ onBack, onTabChange, activeTab = 'requests' 
   const handleReview = async (id, decision) => {
     setActionLoadingId(id);
     try {
-      try {
-        await api.post('/admin/override-requests/review', {
-          requestId: id,
-          status: decision === 'APPROVE' ? 'APPROVED' : 'REJECTED',
-          notes: `Decision by HOD: ${decision}`,
-        });
-      } catch (_) {
-        // Fallback for visual mock
-      }
+      await api.post('/admin/override-requests/review', {
+        requestId: id,
+        status: decision === 'APPROVE' ? 'APPROVED' : 'REJECTED',
+        notes: `Decision by HOD: ${decision}`,
+      });
 
       try {
         await Haptics.notificationAsync(
@@ -121,7 +103,9 @@ export const HodOverviewScreen = ({ onBack, onTabChange, activeTab = 'requests' 
         )}
 
         <Text style={styles.headerSubtitle}>
-          {user?.role === 'HOD' ? 'HOD · Computer Science' : 'Department Administration'}
+          {user?.role === 'HOD'
+            ? `HOD · ${user?.department?.name || user?.department || 'Department'}`
+            : 'Department Administration'}
         </Text>
         <Text style={styles.headerTitle}>Department overview</Text>
       </View>

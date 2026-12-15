@@ -2,7 +2,7 @@ import axios from 'axios';
 import { NativeModules, Platform, Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const FALLBACK_API_URL = 'http://10.137.128.105:5000/api';
+const ENV_API_URL = (process.env.EXPO_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
 
 function extractLanApiUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
@@ -14,26 +14,34 @@ function extractLanApiUrl(rawUrl) {
 }
 
 /**
- * Automatically detects the backend URL:
- * - On Web: uses the active browser hostname on port 5000 (e.g. http://localhost:5000/api)
- * - On Mobile (Expo Go): extracts the PC's current LAN Wi-Fi IP from Metro's bundle URL
+ * Resolves the active backend API base URL:
+ * 1. Uses EXPO_PUBLIC_API_URL when configured for production/Play Console builds.
+ * 2. In development web/Expo Go, auto-detects host/LAN IP.
  */
 export function getDetectedApiUrl() {
+  if (ENV_API_URL) {
+    return ENV_API_URL.endsWith('/api') ? ENV_API_URL : `${ENV_API_URL}/api`;
+  }
   try {
     if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.hostname) {
-      return `${window.location.protocol === 'https:' ? 'https:' : 'http:'}//${window.location.hostname}:5000/api`;
+      if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+        return `http://${window.location.hostname}:5000/api`;
+      }
+      return `${window.location.protocol}//${window.location.host}/api`;
     }
-    const sourceCode = NativeModules?.SourceCode;
-    const scriptURL =
-      sourceCode?.scriptURL ||
-      (typeof sourceCode?.getConstants === 'function' ? sourceCode.getConstants()?.scriptURL : null);
-    const fromScript = extractLanApiUrl(scriptURL);
-    if (fromScript) return fromScript;
+    if (typeof __DEV__ !== 'undefined' && __DEV__) {
+      const sourceCode = NativeModules?.SourceCode;
+      const scriptURL =
+        sourceCode?.scriptURL ||
+        (typeof sourceCode?.getConstants === 'function' ? sourceCode.getConstants()?.scriptURL : null);
+      const fromScript = extractLanApiUrl(scriptURL);
+      if (fromScript) return fromScript;
 
-    const fromStack = extractLanApiUrl(new Error().stack);
-    if (fromStack) return fromStack;
+      const fromStack = extractLanApiUrl(new Error().stack);
+      if (fromStack) return fromStack;
+    }
   } catch (_) {}
-  return FALLBACK_API_URL;
+  return '';
 }
 
 export function showNotice(title, message) {
@@ -168,7 +176,7 @@ export async function uploadMultipart(endpoint, formData, timeoutMs = 60000) {
     };
 
     xhr.onerror = () => {
-      reject(new Error(`Network error while uploading to ${url}. Ensure backend is running and phone + PC are on the same Wi-Fi.`));
+      reject(new Error('Network error while uploading. Please check your internet connection and server availability.'));
     };
 
     xhr.ontimeout = () => {

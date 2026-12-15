@@ -1,4 +1,5 @@
 import fs from 'fs';
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import prisma from '../config/db.js';
 import {
@@ -24,7 +25,8 @@ if (typeof globalThis.Path2D === 'undefined') {
 let cachedDefaultPasswordHash = null;
 async function getDefaultPasswordHash() {
   if (!cachedDefaultPasswordHash) {
-    cachedDefaultPasswordHash = await bcrypt.hash('password123', 10);
+    const tempSecret = process.env.DEFAULT_IMPORT_PASSWORD || crypto.randomBytes(12).toString('base64url');
+    cachedDefaultPasswordHash = await bcrypt.hash(tempSecret, 10);
   }
   return cachedDefaultPasswordHash;
 }

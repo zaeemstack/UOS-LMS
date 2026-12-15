@@ -1,4 +1,5 @@
 import fs from 'fs';
+import crypto from 'node:crypto';
 import csv from 'csv-parser';
 import bcrypt from 'bcryptjs';
 import prisma from '../config/db.js';
@@ -10,12 +11,13 @@ import { sectionMatchKey } from '../utils/sectionNames.js';
 
 /**
  * Pre-computes a password hash once in memory to avoid hashing 100,000 times.
- * This delivers a ~1,000x speedup for massive university batch imports.
+ * Uses DEFAULT_IMPORT_PASSWORD if provided, otherwise a cryptographically random temporary secret.
  */
 let cachedDefaultPasswordHash = null;
 async function getDefaultPasswordHash() {
   if (!cachedDefaultPasswordHash) {
-    cachedDefaultPasswordHash = await bcrypt.hash('password123', 10);
+    const tempSecret = process.env.DEFAULT_IMPORT_PASSWORD || crypto.randomBytes(12).toString('base64url');
+    cachedDefaultPasswordHash = await bcrypt.hash(tempSecret, 10);
   }
   return cachedDefaultPasswordHash;
 }

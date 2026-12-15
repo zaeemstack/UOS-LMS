@@ -37,18 +37,7 @@ export const HodFacultyScreen = ({ onBack, onTabChange, activeTab = 'faculty' })
       }
     } catch (err) {
       console.warn('Failed to load teachers:', err?.message);
-      // Fallback sample physics faculty
-      setTeachers([
-        { id: 't1', fullName: 'Dr. Farooq Aziz', employeeOrRollId: 'FAC-PHY-102', email: 'dr.farooq@uosahiwal.edu.pk', _count: { timetableSlots: 9 } },
-        { id: 't2', fullName: 'Dr. M. Asim', employeeOrRollId: 'FAC-PHY-104', email: 'dr.asim@uosahiwal.edu.pk', _count: { timetableSlots: 9 } },
-        { id: 't3', fullName: 'Dr. M. Rafique', employeeOrRollId: 'FAC-PHY-117', email: 'dr.rafique@uosahiwal.edu.pk', _count: { timetableSlots: 11 } },
-        { id: 't4', fullName: 'Dr. Muhammad Farhan Taseer', employeeOrRollId: 'FAC-PHY-103', email: 'dr.farhan@uosahiwal.edu.pk', _count: { timetableSlots: 9 } },
-        { id: 't5', fullName: 'Dr. Tariq', employeeOrRollId: 'FAC-PHY-101', email: 'dr.tariq@uosahiwal.edu.pk', _count: { timetableSlots: 13 } },
-        { id: 't6', fullName: 'Mr Ahmad Arslan Taha', employeeOrRollId: 'FAC-PHY-108', email: 'mr.arslan@uosahiwal.edu.pk', _count: { timetableSlots: 3 } },
-        { id: 't7', fullName: 'Ms Misbah', employeeOrRollId: 'FAC-PHY-106', email: 'ms.misbah@uosahiwal.edu.pk', _count: { timetableSlots: 6 } },
-        { id: 't8', fullName: 'Ms Shumaila Fatima', employeeOrRollId: 'FAC-PHY-107', email: 'ms.shumaila@uosahiwal.edu.pk', _count: { timetableSlots: 3 } },
-        { id: 't9', fullName: 'Ms Yousra Umbreen', employeeOrRollId: 'FAC-PHY-111', email: 'ms.yousra@uosahiwal.edu.pk', _count: { timetableSlots: 9 } },
-      ]);
+      setTeachers([]);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -78,51 +67,7 @@ export const HodFacultyScreen = ({ onBack, onTabChange, activeTab = 'faculty' })
         setTeacherHistory(res.data.history || []);
       }
     } catch (_) {
-      // Mock history for immediate visual preview if fresh
-      setTeacherHistory([
-        {
-          id: 's1',
-          date: '2026-11-21',
-          markedAt: '2026-11-21T08:05:00Z',
-          courseCode: 'PHY-203',
-          courseTitle: 'Thermal Physics',
-          roomNumber: '4.1.21',
-          sectionName: 'BS.PHY3-A',
-          teacherStatus: 'PRESENT',
-          biometricVerified: true,
-          biometricType: 'NATIVE_BIOMETRIC_THUMB',
-          timetableVersion: 'v2.0 (Active)',
-          stats: { totalStudents: 36, present: 33, absent: 2, late: 1 },
-        },
-        {
-          id: 's2',
-          date: '2026-11-20',
-          markedAt: '2026-11-20T09:02:00Z',
-          courseCode: 'PHY-301',
-          courseTitle: 'Electrodynamics',
-          roomNumber: '4.1.20',
-          sectionName: 'BS.PHY5-A',
-          teacherStatus: 'PRESENT',
-          biometricVerified: true,
-          biometricType: 'NATIVE_BIOMETRIC_FACE',
-          timetableVersion: 'v2.0 (Active)',
-          stats: { totalStudents: 38, present: 36, absent: 2, late: 0 },
-        },
-        {
-          id: 's3',
-          date: '2026-11-17',
-          markedAt: '2026-11-17T11:05:00Z',
-          courseCode: 'PHY-407',
-          courseTitle: 'Solid State Physics',
-          roomNumber: '4.1.21',
-          sectionName: 'BS.PHY7-A',
-          teacherStatus: 'PRESENT',
-          biometricVerified: true,
-          biometricType: 'NATIVE_BIOMETRIC_THUMB',
-          timetableVersion: 'v1.0 (Archived)',
-          stats: { totalStudents: 32, present: 29, absent: 3, late: 0 },
-        },
-      ]);
+      setTeacherHistory([]);
     } finally {
       setLoadingHistory(false);
     }
@@ -402,7 +347,7 @@ export const HodFacultyScreen = ({ onBack, onTabChange, activeTab = 'faculty' })
                     <View style={styles.biometricFooter}>
                       <Ionicons name="shield-checkmark" size={13} color="#0a4d36" style={{ marginRight: 4 }} />
                       <Text style={styles.biometricFooterText}>
-                        {rec.biometricType?.includes('FACE') ? 'Face ID Verified' : 'Thumbprint Verified'} · IP: {rec.clientIp || '192.168.100.x'}
+                        {rec.biometricType?.includes('FACE') ? 'Face ID Verified' : 'Thumbprint Verified'} · IP: {rec.clientIp || 'N/A'}
                       </Text>
                     </View>
                   </View>

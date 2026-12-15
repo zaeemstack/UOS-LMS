@@ -110,7 +110,7 @@ export const TeacherDashboardScreen = ({
       return;
     }
     setSelectedSlotForOverride(slot);
-    setOverrideReason('Power failure / lab setup delay. Classes resumed at ' + (slot.startTime || '08:30'));
+    setOverrideReason('');
     setOverrideModalVisible(true);
   };
 

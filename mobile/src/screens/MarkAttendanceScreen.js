@@ -230,20 +230,6 @@ export const MarkAttendanceScreen = ({ slotId, onBack }) => {
     }
   };
 
-  const handleLoadSampleStudents = () => {
-    try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch (_) {}
-    const sample = `Roll No,Student Name,Class,Section,Session
-FA22-BCS-001,Muhammad Zaeem,BSCS,${inputSection || 'BSCS-6A'},${inputSession || '2022-2026'}
-FA22-BCS-002,Hamza Tariq,BSCS,${inputSection || 'BSCS-6A'},${inputSession || '2022-2026'}
-FA22-BCS-003,Fatima Noor,BSCS,${inputSection || 'BSCS-6A'},${inputSession || '2022-2026'}
-FA22-BCS-004,Ali Hassan,BSCS,${inputSection || 'BSCS-6A'},${inputSession || '2022-2026'}
-FA22-BCS-005,Ayesha Khan,BSCS,${inputSection || 'BSCS-6A'},${inputSession || '2022-2026'}`;
-    setPastedStudentText(sample);
-    setShowManualStudentPaste(true);
-  };
-
   const handleUploadStudentRoster = async () => {
     if (!studentFile && !pastedStudentText.trim()) {
       Alert.alert(
@@ -790,33 +776,22 @@ FA22-BCS-005,Ayesha Khan,BSCS,${inputSection || 'BSCS-6A'},${inputSession || '20
                 />
               </View>
 
-              {/* Collapsible Manual Paste / Sample */}
+              {/* Collapsible Manual Paste */}
               <View style={{ marginTop: 12 }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <TouchableOpacity
-                    style={{ flexDirection: 'row', alignItems: 'center' }}
-                    onPress={() => setShowManualStudentPaste(!showManualStudentPaste)}
-                  >
-                    <Ionicons
-                      name={showManualStudentPaste ? 'chevron-up' : 'chevron-down'}
-                      size={14}
-                      color="#64748b"
-                      style={{ marginRight: 4 }}
-                    />
-                    <Text style={{ fontSize: 12, color: '#64748b', fontWeight: '600' }}>
-                      {showManualStudentPaste ? 'Hide text paste' : 'Or paste student list / load sample'}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.sampleMiniBtn}
-                    onPress={handleLoadSampleStudents}
-                    activeOpacity={0.8}
-                  >
-                    <Ionicons name="clipboard-outline" size={12} color="#0a4d36" style={{ marginRight: 4 }} />
-                    <Text style={styles.sampleMiniBtnText}>Load Sample</Text>
-                  </TouchableOpacity>
-                </View>
+                <TouchableOpacity
+                  style={{ flexDirection: 'row', alignItems: 'center' }}
+                  onPress={() => setShowManualStudentPaste(!showManualStudentPaste)}
+                >
+                  <Ionicons
+                    name={showManualStudentPaste ? 'chevron-up' : 'chevron-down'}
+                    size={14}
+                    color="#64748b"
+                    style={{ marginRight: 4 }}
+                  />
+                  <Text style={{ fontSize: 12, color: '#64748b', fontWeight: '600' }}>
+                    {showManualStudentPaste ? 'Hide text paste' : 'Or paste student list manually'}
+                  </Text>
+                </TouchableOpacity>
 
                 {showManualStudentPaste && (
                   <TextInput

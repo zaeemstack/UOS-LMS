@@ -81,11 +81,11 @@ export const AuthProvider = ({ children }) => {
         return allowed;
       }
     } catch (err) {
-      // Wi-Fi check bypassed for development & simulation
-      setIsCampusNetwork(true);
-      return true;
+      setIsCampusNetwork(false);
+      return false;
     }
-    return true;
+    setIsCampusNetwork(false);
+    return false;
   };
 
   const login = async (emailOrUsername, password) => {

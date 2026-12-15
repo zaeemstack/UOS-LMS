@@ -33,45 +33,7 @@ export const TeacherRecordScreen = ({ onBack, onTabChange, activeTab = 'profile'
       if (histRes.status === 'fulfilled' && histRes.value.data?.success) {
         setHistory(histRes.value.data.history || []);
       } else {
-        // Fallback sample date-wise records if fresh
-        setHistory([
-          {
-            id: 'rec-1',
-            date: '2026-11-21',
-            markedAt: '2026-11-21T08:05:00Z',
-            courseCode: 'PHY-203',
-            courseTitle: 'Thermal Physics',
-            roomNumber: '4.1.21',
-            sectionName: 'BS.PHY3-A',
-            teacherStatus: 'PRESENT',
-            biometricType: 'NATIVE_BIOMETRIC_THUMB',
-            stats: { totalStudents: 36, present: 33, absent: 2, late: 1 },
-          },
-          {
-            id: 'rec-2',
-            date: '2026-11-20',
-            markedAt: '2026-11-20T09:04:00Z',
-            courseCode: 'PHY-301',
-            courseTitle: 'Electrodynamics',
-            roomNumber: '4.1.20',
-            sectionName: 'BS.PHY5-A',
-            teacherStatus: 'PRESENT',
-            biometricType: 'NATIVE_BIOMETRIC_FACE',
-            stats: { totalStudents: 40, present: 38, absent: 2, late: 0 },
-          },
-          {
-            id: 'rec-3',
-            date: '2026-11-19',
-            markedAt: '2026-11-19T11:08:00Z',
-            courseCode: 'PHY-407',
-            courseTitle: 'Solid State Physics',
-            roomNumber: '4.1.21',
-            sectionName: 'BS.PHY7-A',
-            teacherStatus: 'PRESENT',
-            biometricType: 'NATIVE_BIOMETRIC_THUMB',
-            stats: { totalStudents: 34, present: 31, absent: 3, late: 0 },
-          },
-        ]);
+        setHistory([]);
       }
 
       if (slotsRes.status === 'fulfilled' && slotsRes.value.data?.success) {
@@ -167,7 +129,7 @@ export const TeacherRecordScreen = ({ onBack, onTabChange, activeTab = 'profile'
               <Text style={styles.profileName}>{user?.fullName || 'Faculty Member'}</Text>
               <Text style={styles.profileRole}>{designation}</Text>
               <Text style={styles.profileDept}>
-                {user?.department || 'Department of Physics & CS'}
+                {user?.department?.name || user?.department || 'University of Sahiwal'}
               </Text>
             </View>
           </View>
@@ -177,12 +139,12 @@ export const TeacherRecordScreen = ({ onBack, onTabChange, activeTab = 'profile'
           <View style={styles.metaRow}>
             <View style={styles.metaCol}>
               <Text style={styles.metaLabel}>EMPLOYEE ID</Text>
-              <Text style={styles.metaVal}>{user?.employeeOrRollId || 'FAC-PHY-102'}</Text>
+              <Text style={styles.metaVal}>{user?.employeeOrRollId || '—'}</Text>
             </View>
             <View style={styles.metaCol}>
               <Text style={styles.metaLabel}>OFFICIAL EMAIL</Text>
               <Text style={styles.metaVal} numberOfLines={1}>
-                {user?.email || 'faculty@uosahiwal.edu.pk'}
+                {user?.email || '—'}
               </Text>
             </View>
           </View>
@@ -197,19 +159,25 @@ export const TeacherRecordScreen = ({ onBack, onTabChange, activeTab = 'profile'
         {/* 4 Summary Stat KPIs */}
         <View style={styles.kpiGrid}>
           <View style={styles.kpiCard}>
-            <Text style={styles.kpiNumber}>{history.length || 18}</Text>
+            <Text style={styles.kpiNumber}>{history.length}</Text>
             <Text style={styles.kpiLabel}>Classes Taken</Text>
           </View>
           <View style={styles.kpiCard}>
-            <Text style={[styles.kpiNumber, { color: '#065f46' }]}>96%</Text>
+            <Text style={[styles.kpiNumber, { color: '#065f46' }]}>
+              {history.length > 0
+                ? `${Math.round((history.filter((h) => h.teacherStatus === 'PRESENT').length / history.length) * 100)}%`
+                : '0%'}
+            </Text>
             <Text style={styles.kpiLabel}>On-Time Rate</Text>
           </View>
           <View style={styles.kpiCard}>
-            <Text style={[styles.kpiNumber, { color: '#92400e' }]}>{slots.length || 9}</Text>
+            <Text style={[styles.kpiNumber, { color: '#92400e' }]}>{slots.length}</Text>
             <Text style={styles.kpiLabel}>Weekly Slots</Text>
           </View>
           <View style={styles.kpiCard}>
-            <Text style={[styles.kpiNumber, { color: '#0369a1' }]}>140+</Text>
+            <Text style={[styles.kpiNumber, { color: '#0369a1' }]}>
+              {slots.reduce((acc, s) => acc + (s.students?.length || 0), 0)}
+            </Text>
             <Text style={styles.kpiLabel}>Enrolled Students</Text>
           </View>
         </View>

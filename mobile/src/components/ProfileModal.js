@@ -60,7 +60,7 @@ export const ProfileModal = ({ visible, onClose, user, onSignOut }) => {
       : 'Faculty / Lecturer';
 
   const departmentDisplay =
-    user.department?.name || user.department || 'Department of Physics';
+    user.department?.name || user.department || 'University of Sahiwal';
 
   return (
     <Modal
@@ -103,7 +103,7 @@ export const ProfileModal = ({ visible, onClose, user, onSignOut }) => {
                 </View>
                 <View style={{ flex: 1, marginLeft: 10 }}>
                   <Text style={styles.infoLabel}>EMPLOYEE ID</Text>
-                  <Text style={styles.infoValue}>{user.employeeOrRollId || 'FAC-PHY-102'}</Text>
+                  <Text style={styles.infoValue}>{user.employeeOrRollId || '—'}</Text>
                 </View>
               </View>
 
@@ -116,7 +116,7 @@ export const ProfileModal = ({ visible, onClose, user, onSignOut }) => {
                 <View style={{ flex: 1, marginLeft: 10 }}>
                   <Text style={styles.infoLabel}>OFFICIAL EMAIL</Text>
                   <Text style={styles.infoValue} numberOfLines={1}>
-                    {user.email || 'faculty@uosahiwal.edu.pk'}
+                    {user.email || '—'}
                   </Text>
                 </View>
               </View>

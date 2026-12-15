@@ -16,21 +16,6 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as Haptics from 'expo-haptics';
 import api, { uploadMultipart, appendFileToFormData, showNotice } from '../api/client';
 
-const SAMPLE_TIMETABLE_CSV = `Day,StartTime,EndTime,CourseCode,CourseTitle,Section,TeacherName,Room
-MONDAY,08:00,09:00,PHY-101,Mechanics,BS.PHY1-A,Dr. Farooq Aziz,4.1.4
-MONDAY,09:00,10:00,PHY-203,Thermal Physics,BS.PHY3-A,Dr. Tariq,4.1.21
-TUESDAY,10:00,11:00,PHY-301,Electrodynamics,BS.PHY5-A,Dr. Muhammad Farhan Taseer,4.1.20
-WEDNESDAY,11:00,12:00,MTH-101,Calculus I,BS.PHY1-A,Ms. Misbah,4.1.4
-THURSDAY,09:00,10:00,PHY-407,Solid State Physics,BS.PHY7-A,Dr. M. Asif Nawaz,4.1.21
-FRIDAY,08:00,09:00,PHY-305,Quantum Mechanics,BS.PHY5-A,Ms. Shumaila Fatima,4.1.20`;
-
-const SAMPLE_STUDENTS_LIST = `Class: BS Physics | Semester: 1 | Section: BS.PHY1-A | Session: 2026-2027
-Roll No,Student Name
-BS-PHY-26-101,Hamza Iqbal
-BS-PHY-26-102,Ayesha Siddiqua
-BS-PHY-26-103,Muhammad Bilal
-BS-PHY-26-104,Fatima Zahra`;
-
 export const HodTimetableManagerScreen = ({
   onBack,
   onTabChange,
@@ -41,8 +26,8 @@ export const HodTimetableManagerScreen = ({
   const [versions, setVersions] = useState([]);
   const [loadingVersions, setLoadingVersions] = useState(true);
   const [selectedFile, setSelectedFile] = useState(null);
-  const [versionCode, setVersionCode] = useState('v2.0');
-  const [versionLabel, setVersionLabel] = useState('Spring 2026 Semester Timetable');
+  const [versionCode, setVersionCode] = useState('v1.0');
+  const [versionLabel, setVersionLabel] = useState('Current Semester Timetable');
   const [submitting, setSubmitting] = useState(false);
   const [importResult, setImportResult] = useState(null);
   const [showManualPaste, setShowManualPaste] = useState(false);
@@ -153,17 +138,6 @@ export const HodTimetableManagerScreen = ({
     } catch (err) {
       Alert.alert('File Picker Error', 'Could not open file picker: ' + err.message);
     }
-  };
-
-  const handleLoadSampleStudents = () => {
-    try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch (_) {}
-    setStudentPasteText(SAMPLE_STUDENTS_LIST);
-    setShowStudentPaste(true);
-    if (!studentClass) setStudentClass('BS Physics');
-    if (!studentSemester) setStudentSemester('1');
-    if (!studentSection) setStudentSection('BS.PHY1-A');
   };
 
   const inferMimeType = (file) => {
@@ -278,16 +252,6 @@ export const HodTimetableManagerScreen = ({
     } catch (err) {
       Alert.alert('File Picker Error', 'Could not open file picker: ' + err.message);
     }
-  };
-
-  const handleLoadSample = () => {
-    try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch (_) {}
-    setPastedText(SAMPLE_TIMETABLE_CSV);
-    setShowManualPaste(true);
-    setVersionCode('v2.1');
-    setVersionLabel('Revised Mid-Semester Timetable');
   };
 
   const handleImplementTimetable = async () => {
@@ -468,11 +432,6 @@ export const HodTimetableManagerScreen = ({
                     CSV, PDF, Word (.doc/.docx), or Text file with Roll No &amp; Name.
                   </Text>
                 </View>
-
-                <TouchableOpacity style={styles.sampleBtn} onPress={handleLoadSampleStudents} activeOpacity={0.8}>
-                  <Ionicons name="clipboard-outline" size={13} color="#0a4d36" style={{ marginRight: 4 }} />
-                  <Text style={styles.sampleBtnText}>Sample</Text>
-                </TouchableOpacity>
               </View>
 
               {/* Class, Semester, Section, Session Header Inputs */}
@@ -602,7 +561,7 @@ export const HodTimetableManagerScreen = ({
                     style={styles.pasteTextArea}
                     value={studentPasteText}
                     onChangeText={setStudentPasteText}
-                    placeholder={SAMPLE_STUDENTS_LIST}
+                    placeholder={'Roll No, Student Name\nBS-26-001, Student Name'}
                     placeholderTextColor="#94a3b8"
                     multiline
                     numberOfLines={6}
@@ -705,11 +664,6 @@ export const HodTimetableManagerScreen = ({
                 Select CSV, PDF, or Word DOC file from your device.
               </Text>
             </View>
-
-            <TouchableOpacity style={styles.sampleBtn} onPress={handleLoadSample} activeOpacity={0.8}>
-              <Ionicons name="clipboard-outline" size={13} color="#0a4d36" style={{ marginRight: 4 }} />
-              <Text style={styles.sampleBtnText}>Sample</Text>
-            </TouchableOpacity>
           </View>
 
           {/* Primary File Picker Box */}

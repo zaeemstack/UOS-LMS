@@ -13,11 +13,9 @@ import {
   Dimensions,
   Image,
 } from 'react-native';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import * as LocalAuthentication from 'expo-local-authentication';
+import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useAuth } from '../context/AuthContext';
-import { DEFAULT_API_URL } from '../api/client';
 
 const { width } = Dimensions.get('window');
 
@@ -43,6 +41,12 @@ export const LoginScreen = () => {
       return;
     }
 
+    if (!serverUrl) {
+      setError('Server endpoint is not configured. Please set the backend HTTPS URL below.');
+      setShowConfig(true);
+      return;
+    }
+
     setLoading(true);
     setError('');
 
@@ -52,7 +56,7 @@ export const LoginScreen = () => {
     if (!res.success) {
       const msg = res.message || 'Login failed';
       if (/network error|timeout|econnrefused/i.test(msg)) {
-        setError(`${msg} — Backend unreachable at ${serverUrl}. Ensure "npm start" is running in backend and phone + PC are on the same Wi-Fi.`);
+        setError('Unable to reach server. Please check your internet connection and try again.');
       } else {
         setError(msg);
       }
@@ -66,42 +70,12 @@ export const LoginScreen = () => {
     }
   };
 
-  const handleBiometricLogin = async () => {
-    try {
-      const hasHardware = await LocalAuthentication.hasHardwareAsync();
-      const isEnrolled = await LocalAuthentication.isEnrolledAsync();
-
-      if (!hasHardware || !isEnrolled) {
-        Alert.alert(
-          'Biometrics Unavailable',
-          'Please sign in with your password first or set up biometrics in your device settings.'
-        );
-        return;
-      }
-
-      const result = await LocalAuthentication.authenticateAsync({
-        promptMessage: 'Sign in to UoS Attendance Portal',
-        cancelLabel: 'Use Password',
-        fallbackLabel: 'Use Password',
-      });
-
-      if (result.success) {
-        try {
-          await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        } catch (_) {}
-        // Auto-login with default faculty credential
-        handleLogin('dr.farooq', 'farooq123');
-      }
-    } catch (err) {
-      Alert.alert('Authentication Error', err.message);
-    }
-  };
-
   const saveServerUrl = () => {
-    if (customIp.trim()) {
-      updateServerUrl(customIp.trim());
+    const trimmed = customIp.trim();
+    if (trimmed) {
+      updateServerUrl(trimmed);
       setShowConfig(false);
-      Alert.alert('Server Saved', `Connected to: ${customIp.trim()}`);
+      Alert.alert('Server Saved', `Connected to: ${trimmed}`);
     }
   };
 
@@ -219,94 +193,43 @@ export const LoginScreen = () => {
             )}
           </TouchableOpacity>
 
-          {/* Secondary Button: Use fingerprint / Face ID */}
-          <TouchableOpacity
-            style={styles.biometricButton}
-            onPress={handleBiometricLogin}
-            activeOpacity={0.85}
-          >
-            <MaterialCommunityIcons
-              name="fingerprint"
-              size={22}
-              color="#0a4d36"
-              style={{ marginRight: 8 }}
-            />
-            <Text style={styles.biometricButtonText}>
-              Use fingerprint / Face ID
-            </Text>
-          </TouchableOpacity>
-
-          {/* Quick Login Chips for Instant Testing */}
-          <View style={styles.quickChipsSection}>
-            <Text style={styles.quickChipsTitle}>Quick Login (Demo / Test):</Text>
-            <View style={styles.chipsRow}>
-              <TouchableOpacity
-                style={styles.chip}
-                onPress={() => handleLogin('dr.farooq', 'farooq123')}
-              >
-                <Text style={styles.chipText}>👨‍🏫 Dr. Farooq (Teacher)</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.chip}
-                onPress={() => handleLogin('dr.asif', 'asif123')}
-              >
-                <Text style={styles.chipText}>🎓 Dr. Asif (HOD)</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.chip}
-                onPress={() => handleLogin('zaeem', 'zaeem123')}
-              >
-                <Text style={styles.chipText}>⚙️ Zaeem (Admin)</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-
           {/* Security Assurance Footer */}
           <Text style={styles.securityFooterText}>
             Secured by biometrics, campus IP check &amp; audit log
           </Text>
 
-          {/* Server Config Toggle */}
-          <TouchableOpacity
-            style={styles.serverConfigToggle}
-            onPress={() => setShowConfig(!showConfig)}
-          >
-            <Text style={styles.serverConfigToggleText}>
-              ⚙️ Server: {serverUrl} (Tap to change)
-            </Text>
-          </TouchableOpacity>
-
-          {showConfig && (
-            <View style={styles.serverConfigBox}>
-              <Text style={styles.serverConfigLabel}>Backend API Endpoint</Text>
-              <TextInput
-                style={styles.serverConfigInput}
-                value={customIp}
-                onChangeText={setCustomIp}
-                placeholder="http://10.137.128.105:5000/api"
-                placeholderTextColor="#94a3b8"
-                autoCapitalize="none"
-              />
+          {(!process.env.EXPO_PUBLIC_API_URL || (typeof __DEV__ !== 'undefined' && __DEV__)) && (
+            <>
+              {/* Server Config Toggle (shown when no fixed production URL is bundled) */}
               <TouchableOpacity
-                style={styles.saveServerBtn}
-                onPress={saveServerUrl}
+                style={styles.serverConfigToggle}
+                onPress={() => setShowConfig(!showConfig)}
               >
-                <Text style={styles.saveServerBtnText}>Update Server Address</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.saveServerBtn, { backgroundColor: '#f2b737', marginTop: 8 }]}
-                onPress={() => {
-                  setCustomIp(DEFAULT_API_URL);
-                  updateServerUrl(DEFAULT_API_URL, false);
-                  Alert.alert('Server Reset', `Auto-detected server: ${DEFAULT_API_URL}`);
-                }}
-              >
-                <Text style={[styles.saveServerBtnText, { color: '#0a4d36' }]}>
-                  🔄 Auto-Detect PC IP ({DEFAULT_API_URL.replace(/^https?:\/\//, '').replace('/api', '')})
+                <Text style={styles.serverConfigToggleText}>
+                  Server: {serverUrl || 'Not configured'} (Tap to set)
                 </Text>
               </TouchableOpacity>
-            </View>
+
+              {showConfig && (
+                <View style={styles.serverConfigBox}>
+                  <Text style={styles.serverConfigLabel}>Backend API Endpoint (HTTPS)</Text>
+                  <TextInput
+                    style={styles.serverConfigInput}
+                    value={customIp}
+                    onChangeText={setCustomIp}
+                    placeholder="https://api.example.edu.pk/api"
+                    placeholderTextColor="#94a3b8"
+                    autoCapitalize="none"
+                  />
+                  <TouchableOpacity
+                    style={styles.saveServerBtn}
+                    onPress={saveServerUrl}
+                  >
+                    <Text style={styles.saveServerBtnText}>Update Server Address</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </>
           )}
         </View>
       </ScrollView>

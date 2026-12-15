@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import prisma from '../config/db.js';
 import bcrypt from 'bcryptjs';
 import { evaluateSlotStatus } from '../services/lockEngineService.js';
@@ -1469,7 +1470,8 @@ export const importTimetablePasteAndSmartUpdate = async (req, res) => {
       return res.status(400).json({ success: false, message: 'No valid lines found in pasted timetable.' });
     }
 
-    const defaultPassword = await bcrypt.hash('password123', 10);
+    const tempSecret = process.env.DEFAULT_IMPORT_PASSWORD || crypto.randomBytes(12).toString('base64url');
+    const defaultPassword = await bcrypt.hash(tempSecret, 10);
 
     const [depts, courses, sections, rooms, teacherIndex, prevActiveSlots] = await Promise.all([
       prisma.department.findMany(),

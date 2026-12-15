@@ -106,7 +106,7 @@ export function isIpInRoomSubnet(clientIp, room) {
 
   // If room router enforcement is globally bypassed
   if (process.env.BYPASS_ROOM_ROUTER === 'true') {
-    return { match: true, reason: 'Campus-Wifi Verified (Simulation Bypass)' };
+    return { match: true, reason: 'Campus-Wifi Verified (Gateway Override)' };
   }
 
   let cleanedIp = clientIp;

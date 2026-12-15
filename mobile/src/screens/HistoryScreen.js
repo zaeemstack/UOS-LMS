@@ -34,69 +34,13 @@ export const HistoryScreen = ({ onBack, onTabChange, activeTab = 'history' }) =>
       if (histRes.status === 'fulfilled' && histRes.value.data?.success) {
         setSubmittedList(histRes.value.data.history || []);
       } else {
-        // Fallback default sample history if fresh account
-        setSubmittedList([
-          {
-            id: 'h-1',
-            courseCode: 'PHY-203',
-            courseTitle: 'Thermal Physics',
-            date: '2026-11-21',
-            markedAt: new Date().toISOString(),
-            teacherStatus: 'PRESENT',
-            roomNumber: '4.1.21',
-            sectionName: 'BS.PHY3-A',
-            biometricVerified: true,
-            biometricType: 'NATIVE_BIOMETRIC_THUMB',
-            stats: { totalStudents: 36, present: 33, absent: 2, late: 1 },
-          },
-          {
-            id: 'h-2',
-            courseCode: 'PHY-301',
-            courseTitle: 'Electrodynamics',
-            date: '2026-11-20',
-            markedAt: '2026-11-20T08:35:00Z',
-            teacherStatus: 'PRESENT',
-            roomNumber: '4.1.20',
-            sectionName: 'BS.PHY5-A',
-            biometricVerified: true,
-            biometricType: 'NATIVE_BIOMETRIC_FACE',
-            stats: { totalStudents: 40, present: 38, absent: 2, late: 0 },
-          },
-        ]);
+        setSubmittedList([]);
       }
 
       if (reqRes.status === 'fulfilled' && reqRes.value.data?.success) {
         setRequestsList(reqRes.value.data.requests || []);
       } else {
-        // Fallback sample override requests
-        setRequestsList([
-          {
-            id: 'req-sample-1',
-            timetableSlot: {
-              course: { code: 'PHY-305', title: 'Quantum Mechanics' },
-              section: { name: 'BS.PHY5-A' },
-              startTime: '08:00',
-              endTime: '09:00',
-            },
-            reason: 'Power failure in CS/Physics block delayed practical session start.',
-            status: 'PENDING',
-            requestedAt: new Date(Date.now() - 3600000).toISOString(),
-            reviewNotes: null,
-          },
-          {
-            id: 'req-sample-2',
-            timetableSlot: {
-              course: { code: 'PHY-201', title: 'Classical Mechanics' },
-              section: { name: 'BS.PHY3-A' },
-              startTime: '09:00',
-              endTime: '10:00',
-            },
-            reason: 'Severe traffic gridlock due to campus marathon route closure.',
-            status: 'APPROVED',
-            requestedAt: '2026-11-19T09:25:00Z',
-            reviewNotes: 'Approved by HOD. 15-minute marking window granted.',
-          },
-        ]);
+        setRequestsList([]);
       }
     } catch (err) {
       console.warn('History fetch error:', err?.message);
