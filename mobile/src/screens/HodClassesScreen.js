@@ -15,6 +15,7 @@ import * as Haptics from 'expo-haptics';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { ProfileModal } from '../components/ProfileModal';
+import { PortalBottomNav } from '../components/PortalBottomNav';
 
 const WEEKDAYS = [
   { key: 'MONDAY', label: 'Mon', shortDate: '17' },
@@ -299,68 +300,7 @@ export const HodClassesScreen = ({
         )}
       </View>
 
-      {/* HOD Bottom Navigation Bar (4 Options) */}
-      <View style={styles.bottomNav}>
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => onTabChange && onTabChange('hod_classes')}
-          activeOpacity={0.8}
-        >
-          <Ionicons
-            name={activeTab === 'hod_classes' ? 'calendar' : 'calendar-outline'}
-            size={22}
-            color={activeTab === 'hod_classes' ? '#0a4d36' : '#94a3b8'}
-          />
-          <Text style={[styles.navLabel, activeTab === 'hod_classes' && styles.navLabelActive]}>
-            My Classes
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => onTabChange && onTabChange('overview')}
-          activeOpacity={0.8}
-        >
-          <Ionicons
-            name={activeTab === 'overview' ? 'shield-checkmark' : 'shield-checkmark-outline'}
-            size={22}
-            color={activeTab === 'overview' ? '#0a4d36' : '#94a3b8'}
-          />
-          <Text style={[styles.navLabel, activeTab === 'overview' && styles.navLabelActive]}>
-            Overview
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => onTabChange && onTabChange('faculty')}
-          activeOpacity={0.8}
-        >
-          <Ionicons
-            name={activeTab === 'faculty' ? 'people' : 'people-outline'}
-            size={22}
-            color={activeTab === 'faculty' ? '#0a4d36' : '#94a3b8'}
-          />
-          <Text style={[styles.navLabel, activeTab === 'faculty' && styles.navLabelActive]}>
-            Faculty
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => onTabChange && onTabChange('timetable')}
-          activeOpacity={0.8}
-        >
-          <Ionicons
-            name={activeTab === 'timetable' ? 'layers' : 'layers-outline'}
-            size={22}
-            color={activeTab === 'timetable' ? '#0a4d36' : '#94a3b8'}
-          />
-          <Text style={[styles.navLabel, activeTab === 'timetable' && styles.navLabelActive]}>
-            Timetable
-          </Text>
-        </TouchableOpacity>
-      </View>
+      <PortalBottomNav variant="hod" activeTab={activeTab} onTabChange={onTabChange} />
 
       {/* Profile & Sign Out Modal */}
       <ProfileModal

@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { PortalBottomNav } from '../components/PortalBottomNav';
 
 export const HistoryScreen = ({ onBack, onTabChange, activeTab = 'history' }) => {
   const { user } = useAuth();
@@ -304,28 +305,7 @@ export const HistoryScreen = ({ onBack, onTabChange, activeTab = 'history' }) =>
         )}
       </View>
 
-      {/* Bottom Navigation Bar */}
-      <View style={styles.bottomNav}>
-        <TouchableOpacity style={styles.navItem} onPress={() => onTabChange && onTabChange('home')}>
-          <Ionicons name={activeTab === 'home' ? 'home' : 'home-outline'} size={22} color={activeTab === 'home' ? '#0a4d36' : '#94a3b8'} />
-          <Text style={[styles.navLabel, activeTab === 'home' && styles.navLabelActive]}>Home</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.navItem} onPress={() => onTabChange && onTabChange('history')}>
-          <Ionicons name={activeTab === 'history' ? 'time' : 'time-outline'} size={22} color={activeTab === 'history' ? '#0a4d36' : '#94a3b8'} />
-          <Text style={[styles.navLabel, activeTab === 'history' && styles.navLabelActive]}>History</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.navItem} onPress={() => onTabChange && onTabChange('requests')}>
-          <Ionicons name={activeTab === 'requests' ? 'paper-plane' : 'paper-plane-outline'} size={22} color={activeTab === 'requests' ? '#0a4d36' : '#94a3b8'} />
-          <Text style={[styles.navLabel, activeTab === 'requests' && styles.navLabelActive]}>Requests</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.navItem} onPress={() => onTabChange && onTabChange('profile')}>
-          <Ionicons name={activeTab === 'profile' ? 'stats-chart' : 'stats-chart-outline'} size={22} color={activeTab === 'profile' ? '#0a4d36' : '#94a3b8'} />
-          <Text style={[styles.navLabel, activeTab === 'profile' && styles.navLabelActive]}>Data/Record</Text>
-        </TouchableOpacity>
-      </View>
+      <PortalBottomNav variant="teacher" activeTab={activeTab} onTabChange={onTabChange} />
     </SafeAreaView>
   );
 };

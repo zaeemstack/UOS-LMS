@@ -16,6 +16,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import api from '../api/client';
+import { PortalBottomNav } from '../components/PortalBottomNav';
 
 export const HodFacultyScreen = ({ onBack, onTabChange, activeTab = 'faculty' }) => {
   const [teachers, setTeachers] = useState([]);
@@ -208,28 +209,7 @@ export const HodFacultyScreen = ({ onBack, onTabChange, activeTab = 'faculty' })
         )}
       </View>
 
-      {/* HOD Bottom Navigation */}
-      <View style={styles.bottomNav}>
-        <TouchableOpacity style={styles.navItem} onPress={() => onTabChange && onTabChange('hod_classes')}>
-          <Ionicons name={activeTab === 'hod_classes' ? 'calendar' : 'calendar-outline'} size={22} color={activeTab === 'hod_classes' ? '#0a4d36' : '#94a3b8'} />
-          <Text style={[styles.navLabel, activeTab === 'hod_classes' && styles.navLabelActive]}>My Classes</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.navItem} onPress={() => onTabChange && onTabChange('overview')}>
-          <Ionicons name={activeTab === 'overview' ? 'shield-checkmark' : 'shield-checkmark-outline'} size={22} color={activeTab === 'overview' ? '#0a4d36' : '#94a3b8'} />
-          <Text style={[styles.navLabel, activeTab === 'overview' && styles.navLabelActive]}>Overview</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.navItem} onPress={() => onTabChange && onTabChange('faculty')}>
-          <Ionicons name={activeTab === 'faculty' ? 'people' : 'people-outline'} size={22} color={activeTab === 'faculty' ? '#0a4d36' : '#94a3b8'} />
-          <Text style={[styles.navLabel, activeTab === 'faculty' && styles.navLabelActive]}>Faculty</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.navItem} onPress={() => onTabChange && onTabChange('timetable')}>
-          <Ionicons name={activeTab === 'timetable' ? 'layers' : 'layers-outline'} size={22} color={activeTab === 'timetable' ? '#0a4d36' : '#94a3b8'} />
-          <Text style={[styles.navLabel, activeTab === 'timetable' && styles.navLabelActive]}>Timetable</Text>
-        </TouchableOpacity>
-      </View>
+      <PortalBottomNav variant="hod" activeTab={activeTab} onTabChange={onTabChange} />
 
       {/* Individual Teacher Submitted Attendance Modal Dossier */}
       <Modal

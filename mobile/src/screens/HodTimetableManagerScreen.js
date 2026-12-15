@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Haptics from 'expo-haptics';
 import api, { uploadMultipart, appendFileToFormData, showNotice } from '../api/client';
+import { PortalBottomNav } from '../components/PortalBottomNav';
 
 export const HodTimetableManagerScreen = ({
   onBack,
@@ -66,11 +67,7 @@ export const HodTimetableManagerScreen = ({
         setVersionCode(`v${maxVer + 1}.0`);
       }
     } catch (_) {
-      // Fallback default version history
-      setVersions([
-        { versionCode: 'v2.0', label: 'Current Active Timetable (Spring 2026)', slotCount: 115, isActive: true },
-        { versionCode: 'v1.0', label: 'Archived Initial Timetable (Fall 2025)', slotCount: 115, isActive: false },
-      ]);
+      setVersions([]);
     } finally {
       setLoadingVersions(false);
     }
@@ -812,52 +809,7 @@ export const HodTimetableManagerScreen = ({
         )}
       </ScrollView>
 
-      {/* HOD Bottom Navigation Bar */}
-      <View style={styles.bottomNav}>
-        <TouchableOpacity style={styles.navItem} onPress={() => onTabChange && onTabChange('hod_classes')}>
-          <Ionicons
-            name={activeTab === 'hod_classes' ? 'calendar' : 'calendar-outline'}
-            size={22}
-            color={activeTab === 'hod_classes' ? '#0a4d36' : '#94a3b8'}
-          />
-          <Text style={[styles.navLabel, activeTab === 'hod_classes' && styles.navLabelActive]}>
-            My Classes
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.navItem} onPress={() => onTabChange && onTabChange('overview')}>
-          <Ionicons
-            name={activeTab === 'overview' ? 'shield-checkmark' : 'shield-checkmark-outline'}
-            size={22}
-            color={activeTab === 'overview' ? '#0a4d36' : '#94a3b8'}
-          />
-          <Text style={[styles.navLabel, activeTab === 'overview' && styles.navLabelActive]}>
-            Overview
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.navItem} onPress={() => onTabChange && onTabChange('faculty')}>
-          <Ionicons
-            name={activeTab === 'faculty' ? 'people' : 'people-outline'}
-            size={22}
-            color={activeTab === 'faculty' ? '#0a4d36' : '#94a3b8'}
-          />
-          <Text style={[styles.navLabel, activeTab === 'faculty' && styles.navLabelActive]}>
-            Faculty
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.navItem} onPress={() => onTabChange && onTabChange('timetable')}>
-          <Ionicons
-            name={activeTab === 'timetable' ? 'layers' : 'layers-outline'}
-            size={22}
-            color={activeTab === 'timetable' ? '#0a4d36' : '#94a3b8'}
-          />
-          <Text style={[styles.navLabel, activeTab === 'timetable' && styles.navLabelActive]}>
-            Timetable
-          </Text>
-        </TouchableOpacity>
-      </View>
+      <PortalBottomNav variant="hod" activeTab={activeTab} onTabChange={onTabChange} />
     </SafeAreaView>
   );
 };

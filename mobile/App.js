@@ -12,6 +12,7 @@ import { HodTimetableManagerScreen } from './src/screens/HodTimetableManagerScre
 import { HistoryScreen } from './src/screens/HistoryScreen';
 import { TeacherRequestScreen } from './src/screens/TeacherRequestScreen';
 import { TeacherRecordScreen } from './src/screens/TeacherRecordScreen';
+import { AttendanceSearchCalculatorScreen } from './src/screens/AttendanceSearchCalculatorScreen';
 
 function MainNavigator() {
   const { user, loading } = useAuth();
@@ -112,11 +113,31 @@ function MainNavigator() {
         />
       );
     }
+
+    // Tab 5: Attendance Search & % Calculator
+    if (activeTab === 'calculator') {
+      return (
+        <AttendanceSearchCalculatorScreen
+          activeTab="calculator"
+          onTabChange={(tab) => setActiveTab(tab)}
+        />
+      );
+    }
   }
 
   // ==========================================
   // TEACHER / LECTURER INTERFACE FLOW
   // ==========================================
+
+  // Tab: Attendance Search & % Calculator
+  if (activeTab === 'calculator') {
+    return (
+      <AttendanceSearchCalculatorScreen
+        activeTab="calculator"
+        onTabChange={(tab) => setActiveTab(tab)}
+      />
+    );
+  }
 
   // Tab: History (Submitted attendance registers + Sent override requests)
   if (activeTab === 'history') {

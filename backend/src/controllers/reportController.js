@@ -665,3 +665,330 @@ export const exportSingleTeacherSemesterCsv = async (req, res) => {
   }
 };
 
+/**
+ * Search any Teacher or Student by name, roll no, employee ID, or email
+ * and aggregate attendance stats across ALL timetable versions (active & archived).
+ */
+export const getPersonAttendanceLookup = async (req, res) => {
+  try {
+    const rawQuery = String(req.query.q || '').trim();
+    const roleFilter = String(req.query.role || 'ALL').toUpperCase().trim();
+    const requester = req.user;
+
+    const allowedRoles = ['STUDENT', 'TEACHER', 'HOD'];
+    let targetRoles = allowedRoles;
+    if (roleFilter === 'STUDENT') targetRoles = ['STUDENT'];
+    else if (roleFilter === 'TEACHER') targetRoles = ['TEACHER', 'HOD'];
+
+    const userWhere = {
+      role: { in: targetRoles },
+      isActive: true,
+    };
+
+    if (requester.role === 'HOD' && requester.departmentId) {
+      userWhere.OR = [
+        { departmentId: requester.departmentId },
+        { studentEnrollments: { some: { section: { departmentId: requester.departmentId } } } },
+        { taughtSlots: { some: { section: { departmentId: requester.departmentId } } } },
+      ];
+    } else if (requester.role === 'TEACHER') {
+      // Teachers can look up themselves + students enrolled in sections they teach
+      userWhere.OR = [
+        { id: requester.id },
+        {
+          AND: [
+            { role: 'STUDENT' },
+            {
+              studentEnrollments: {
+                some: {
+                  section: {
+                    slots: { some: { teacherId: requester.id } },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      ];
+    }
+
+    if (rawQuery) {
+      const searchOr = [
+        { fullName: { contains: rawQuery } },
+        { employeeOrRollId: { contains: rawQuery } },
+        { email: { contains: rawQuery } },
+      ];
+      userWhere.AND = [...(userWhere.AND || []), { OR: searchOr }];
+    }
+
+    const candidates = await prisma.user.findMany({
+      where: userWhere,
+      take: 25,
+      orderBy: { fullName: 'asc' },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        employeeOrRollId: true,
+        role: true,
+        departmentId: true,
+        department: { select: { name: true, code: true } },
+      },
+    });
+
+    const results = [];
+
+    for (const person of candidates) {
+      if (person.role === 'STUDENT') {
+        const recordWhere = { studentId: person.id };
+        if (requester.role === 'TEACHER') {
+          recordWhere.attendanceSession = { teacherId: requester.id };
+        }
+
+        const records = await prisma.studentAttendance.findMany({
+          where: recordWhere,
+          include: {
+            attendanceSession: {
+              include: {
+                timetableSlot: {
+                  include: {
+                    course: { select: { code: true, title: true } },
+                    section: { select: { name: true } },
+                    teacher: { select: { fullName: true } },
+                  },
+                },
+              },
+            },
+          },
+          orderBy: { recordedAt: 'desc' },
+        });
+
+        let present = 0;
+        let absent = 0;
+        let late = 0;
+        let excused = 0;
+        const courseMap = new Map();
+        const versionMap = new Map();
+
+        for (const rec of records) {
+          const sess = rec.attendanceSession;
+          const slot = sess?.timetableSlot;
+          const status = rec.status;
+          if (status === 'PRESENT') present++;
+          else if (status === 'ABSENT') absent++;
+          else if (status === 'LATE') late++;
+          else if (status === 'EXCUSED') excused++;
+
+          const courseCode = slot?.course?.code || 'N/A';
+          const courseTitle = slot?.course?.title || courseCode;
+          const sectionName = slot?.section?.name || '';
+          const cKey = `${courseCode}::${sectionName}`;
+          if (!courseMap.has(cKey)) {
+            courseMap.set(cKey, {
+              code: courseCode,
+              title: courseTitle,
+              section: sectionName,
+              teacherName: slot?.teacher?.fullName || '',
+              total: 0,
+              present: 0,
+              absent: 0,
+              late: 0,
+            });
+          }
+          const cEntry = courseMap.get(cKey);
+          cEntry.total++;
+          if (status === 'PRESENT') cEntry.present++;
+          else if (status === 'ABSENT') cEntry.absent++;
+          else if (status === 'LATE') cEntry.late++;
+
+          const ver = sess?.timetableVersion || slot?.timetableVersion || 'v1.0';
+          if (!versionMap.has(ver)) {
+            versionMap.set(ver, {
+              versionCode: ver,
+              isActive: Boolean(slot?.isActive),
+              total: 0,
+              present: 0,
+              absent: 0,
+              late: 0,
+            });
+          }
+          const vEntry = versionMap.get(ver);
+          if (slot?.isActive) vEntry.isActive = true;
+          vEntry.total++;
+          if (status === 'PRESENT') vEntry.present++;
+          else if (status === 'ABSENT') vEntry.absent++;
+          else if (status === 'LATE') vEntry.late++;
+        }
+
+        const total = records.length;
+        const attended = present + late + excused;
+        const percentage = total > 0 ? Number(((attended / total) * 100).toFixed(2)) : 0;
+
+        results.push({
+          id: person.id,
+          fullName: person.fullName,
+          email: person.email,
+          identifier: person.employeeOrRollId,
+          role: 'STUDENT',
+          department: person.department?.name || 'Department',
+          summary: {
+            total,
+            present,
+            absent,
+            late,
+            excused,
+            attended,
+            percentage,
+            isEligible: percentage >= 75,
+          },
+          courses: Array.from(courseMap.values()).map((c) => {
+            const cAtt = c.present + c.late;
+            return {
+              ...c,
+              percentage: c.total > 0 ? Number(((cAtt / c.total) * 100).toFixed(2)) : 0,
+            };
+          }),
+          versions: Array.from(versionMap.values()),
+        });
+      } else {
+        // TEACHER or HOD sessions across ALL timetable versions (active + archived)
+        const slots = await prisma.timetableSlot.findMany({
+          where: { teacherId: person.id },
+          include: {
+            course: { select: { code: true, title: true } },
+            section: { select: { name: true } },
+            sessions: {
+              include: {
+                studentRecords: { select: { status: true } },
+              },
+            },
+          },
+        });
+
+        let sessionsTotal = 0;
+        let onTimeSessions = 0;
+        let lateSessions = 0;
+        let excusedSessions = 0;
+        let studentPresent = 0;
+        let studentAbsent = 0;
+        let studentLate = 0;
+        let studentTotal = 0;
+
+        const courseMap = new Map();
+        const versionMap = new Map();
+
+        for (const slot of slots) {
+          const courseCode = slot.course?.code || 'N/A';
+          const courseTitle = slot.course?.title || courseCode;
+          const sectionName = slot.section?.name || '';
+          const cKey = `${courseCode}::${sectionName}`;
+
+          if (!courseMap.has(cKey)) {
+            courseMap.set(cKey, {
+              code: courseCode,
+              title: courseTitle,
+              section: sectionName,
+              total: 0,
+              present: 0,
+              absent: 0,
+              late: 0,
+            });
+          }
+          const cEntry = courseMap.get(cKey);
+
+          for (const sess of slot.sessions) {
+            sessionsTotal++;
+            if (sess.teacherStatus === 'PRESENT') onTimeSessions++;
+            else if (sess.teacherStatus === 'LATE') lateSessions++;
+            else if (sess.teacherStatus === 'EXCUSED') excusedSessions++;
+
+            let sessPres = 0;
+            let sessAbs = 0;
+            let sessLate = 0;
+            for (const sr of sess.studentRecords) {
+              studentTotal++;
+              if (sr.status === 'PRESENT') {
+                studentPresent++;
+                sessPres++;
+              } else if (sr.status === 'ABSENT') {
+                studentAbsent++;
+                sessAbs++;
+              } else if (sr.status === 'LATE') {
+                studentLate++;
+                sessLate++;
+              }
+            }
+
+            cEntry.total++;
+            if (sess.teacherStatus === 'PRESENT') cEntry.present++;
+            else if (sess.teacherStatus === 'LATE') cEntry.late++;
+
+            const ver = sess.timetableVersion || slot.timetableVersion || 'v1.0';
+            if (!versionMap.has(ver)) {
+              versionMap.set(ver, {
+                versionCode: ver,
+                isActive: Boolean(slot.isActive),
+                total: 0,
+                present: 0,
+                absent: 0,
+                late: 0,
+              });
+            }
+            const vEntry = versionMap.get(ver);
+            if (slot.isActive) vEntry.isActive = true;
+            vEntry.total++;
+            if (sess.teacherStatus === 'PRESENT') vEntry.present++;
+            else if (sess.teacherStatus === 'LATE') vEntry.late++;
+          }
+        }
+
+        const teacherAttendancePct =
+          sessionsTotal > 0 ? Number((((onTimeSessions + lateSessions + excusedSessions) / sessionsTotal) * 100).toFixed(2)) : 0;
+        const onTimePct = sessionsTotal > 0 ? Number(((onTimeSessions / sessionsTotal) * 100).toFixed(2)) : 0;
+        const classStudentPct =
+          studentTotal > 0 ? Number((((studentPresent + studentLate) / studentTotal) * 100).toFixed(2)) : 0;
+
+        results.push({
+          id: person.id,
+          fullName: person.fullName,
+          email: person.email,
+          identifier: person.employeeOrRollId,
+          role: person.role,
+          department: person.department?.name || 'Department',
+          summary: {
+            total: sessionsTotal,
+            present: onTimeSessions,
+            absent: Math.max(0, sessionsTotal - (onTimeSessions + lateSessions + excusedSessions)),
+            late: lateSessions,
+            excused: excusedSessions,
+            percentage: onTimePct,
+            overallConductedPct: teacherAttendancePct,
+            studentTotal,
+            studentPresent,
+            studentAbsent,
+            studentLate,
+            classStudentPercentage: classStudentPct,
+            activeSlotsCount: slots.filter((s) => s.isActive).length,
+            archivedSlotsCount: slots.filter((s) => !s.isActive).length,
+            isEligible: onTimePct >= 75,
+          },
+          courses: Array.from(courseMap.values()).map((c) => ({
+            ...c,
+            percentage: c.total > 0 ? Number(((c.present / c.total) * 100).toFixed(2)) : 0,
+          })),
+          versions: Array.from(versionMap.values()),
+        });
+      }
+    }
+
+    res.json({
+      success: true,
+      count: results.length,
+      results,
+    });
+  } catch (err) {
+    console.error('Error in getPersonAttendanceLookup:', err);
+    res.status(500).json({ success: false, message: 'Failed to look up attendance records.' });
+  }
+};
+

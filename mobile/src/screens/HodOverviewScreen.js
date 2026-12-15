@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { PortalBottomNav } from '../components/PortalBottomNav';
 
 export const HodOverviewScreen = ({ onBack, onTabChange, activeTab = 'requests' }) => {
   const { user } = useAuth();
@@ -219,88 +220,40 @@ export const HodOverviewScreen = ({ onBack, onTabChange, activeTab = 'requests' 
           ))
         )}
 
-        {/* Punctuality Card */}
+        {/* Dynamic Override Summary Card */}
         <View style={styles.punctualityCard}>
           <View style={styles.punctualityHeader}>
-            <Text style={styles.punctualityTitle}>Punctuality this week</Text>
-            <Text style={styles.punctualityPct}>On-time classes 91%</Text>
+            <Text style={styles.punctualityTitle}>Override Requests Summary</Text>
+            <Text style={styles.punctualityPct}>
+              {requests.filter((r) => r.status === 'PENDING').length} Pending
+            </Text>
           </View>
 
-          {/* Progress Bar Track */}
           <View style={styles.progressTrack}>
-            <View style={[styles.progressFill, { width: '91%' }]} />
+            <View
+              style={[
+                styles.progressFill,
+                {
+                  width: `${
+                    requests.length > 0
+                      ? Math.round(
+                          (requests.filter((r) => r.status !== 'PENDING').length / requests.length) *
+                            100
+                        )
+                      : 0
+                  }%`,
+                },
+              ]}
+            />
           </View>
 
           <Text style={styles.punctualitySub}>
-            48 of 53 sessions marked within 15 min cutoff
+            {requests.filter((r) => r.status !== 'PENDING').length} of {requests.length} requests reviewed
           </Text>
         </View>
       </ScrollView>
 
-      {/* Bottom Navigation Bar */}
-      <View style={styles.bottomNav}>
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => onTabChange && onTabChange('home')}
-          activeOpacity={0.8}
-        >
-          <Ionicons
-            name={activeTab === 'home' ? 'home' : 'home-outline'}
-            size={22}
-            color={activeTab === 'home' ? '#0a4d36' : '#94a3b8'}
-          />
-          <Text style={[styles.navLabel, activeTab === 'home' && styles.navLabelActive]}>
-            Home
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => onTabChange && onTabChange('history')}
-          activeOpacity={0.8}
-        >
-          <Ionicons
-            name={activeTab === 'history' ? 'time' : 'time-outline'}
-            size={22}
-            color={activeTab === 'history' ? '#0a4d36' : '#94a3b8'}
-          />
-          <Text style={[styles.navLabel, activeTab === 'history' && styles.navLabelActive]}>
-            History
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => onTabChange && onTabChange('requests')}
-          activeOpacity={0.8}
-        >
-          <View>
-            <Ionicons
-              name={activeTab === 'requests' ? 'document-text' : 'document-text-outline'}
-              size={22}
-              color={activeTab === 'requests' ? '#0a4d36' : '#94a3b8'}
-            />
-          </View>
-          <Text style={[styles.navLabel, activeTab === 'requests' && styles.navLabelActive]}>
-            Requests
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.navItem}
-          onPress={() => onTabChange && onTabChange('profile')}
-          activeOpacity={0.8}
-        >
-          <Ionicons
-            name={activeTab === 'profile' ? 'person' : 'person-outline'}
-            size={22}
-            color={activeTab === 'profile' ? '#0a4d36' : '#94a3b8'}
-          />
-          <Text style={[styles.navLabel, activeTab === 'profile' && styles.navLabelActive]}>
-            Profile
-          </Text>
-        </TouchableOpacity>
-      </View>
+      <PortalBottomNav variant="hod" activeTab={activeTab} onTabChange={onTabChange} />
     </SafeAreaView>
   );
 };
