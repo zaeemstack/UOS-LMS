@@ -32,6 +32,7 @@ app.use(
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
         scriptSrc: ["'self'"],
         objectSrc: ["'none'"],
         frameAncestors: ["'none'"],
@@ -131,6 +132,72 @@ app.get('/', (_req, res) => {
           version: '2.0.0',
         }
   );
+});
+
+// Google Play Console: Hosted Privacy Policy & Account Deletion Pages
+app.get('/privacy-policy', (_req, res) => {
+  res.type('html').send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Privacy Policy — UOS Attendance</title>
+  <style>
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:780px;margin:32px auto;padding:0 18px;color:#0f172a;line-height:1.6}
+    h1,h2{color:#0a4d36}
+    .card{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:18px;margin:16px 0}
+  </style>
+</head>
+<body>
+  <h1>Privacy Policy — UOS Attendance</h1>
+  <p><strong>Effective Date:</strong> December 2026 · <strong>Organization:</strong> University of Sahiwal</p>
+  <div class="card">
+    <h2>1. Information We Collect</h2>
+    <ul>
+      <li><strong>Account Information:</strong> Full name, official email address, employee/roll ID, department, and role issued by the university administration.</li>
+      <li><strong>Attendance Records:</strong> Class session timestamps, student attendance status (Present, Absent, Late, Excused), and override justification notes.</li>
+      <li><strong>Device &amp; Network Verification Signals:</strong> Local campus Wi-Fi network verification (gateway/subnet check) and client IP address for anti-proxy audit logging.</li>
+      <li><strong>Biometric Verification:</strong> Fingerprint / Face ID prompts are processed strictly on-device by the Android/iOS operating system via standard OS biometric APIs; biometric templates or raw scans are never transmitted to or stored by our servers.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h2>2. How Data Is Used &amp; Protected</h2>
+    <p>Collected data is used solely for academic attendance management, timetable scheduling, and semester eligibility reporting at University of Sahiwal. All authentication and API communications are encrypted in transit over HTTPS using signed JWT tokens. We do not sell, rent, or share personal data with third-party advertisers.</p>
+  </div>
+  <div class="card">
+    <h2>3. Data Retention &amp; Account Deletion</h2>
+    <p>Academic records are retained per University policy. Authorized administrators may delete user accounts or purge attendance records directly from the administrative portal, or users may request account/data deletion via <a href="/account-deletion">Account Deletion Instructions</a>.</p>
+  </div>
+</body>
+</html>`);
+});
+
+app.get('/account-deletion', (_req, res) => {
+  res.type('html').send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Account &amp; Data Deletion — UOS Attendance</title>
+  <style>
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:740px;margin:32px auto;padding:0 18px;color:#0f172a;line-height:1.6}
+    h1,h2{color:#0a4d36}
+    .card{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:18px;margin:16px 0}
+  </style>
+</head>
+<body>
+  <h1>Account &amp; Data Deletion — UOS Attendance</h1>
+  <div class="card">
+    <p>UOS Attendance accounts are provisioned by University of Sahiwal administration for authorized faculty, HODs, and enrolled students.</p>
+    <h2>How to Request Deletion</h2>
+    <ol>
+      <li>Contact your Department HOD or System Administrator using your official university email address with your Employee ID or Roll Number.</li>
+      <li>The administrator can permanently deactivate or delete your user account from the Admin Management Portal.</li>
+      <li>Note: Official semester attendance audit logs required for university compliance may be retained as part of institutional academic records.</li>
+    </ol>
+  </div>
+</body>
+</html>`);
 });
 
 // Fallback 404 handler for API routes
