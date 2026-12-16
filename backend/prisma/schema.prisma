@@ -213,13 +213,14 @@ model NetworkAuditLog {
 }
 
 model TimetableVersion {
-  id          String   @id @default(uuid())
-  versionCode String   @unique // e.g. "v1.0", "v2.0"
-  label       String   // e.g. "Initial Timetable (Fall 2025)"
-  isActive    Boolean  @default(false)
+  id          String    @id @default(uuid())
+  versionCode String    @unique // e.g. "v1.0", "v2.0"
+  label       String    // e.g. "Initial Timetable (Fall 2025)"
+  isActive    Boolean   @default(false)
   uploadedBy  String?
-  slotCount   Int      @default(0)
-  createdAt   DateTime @default(now())
+  slotCount   Int       @default(0)
+  archivedAt  DateTime?
+  createdAt   DateTime  @default(now())
 }
 
 model AdminAuditLog {

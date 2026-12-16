@@ -10,6 +10,7 @@ import {
   Alert,
   SafeAreaView,
   Platform,
+  Share,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
@@ -311,6 +312,46 @@ export const HodTimetableManagerScreen = ({
     }
   };
 
+  const formatShortDate = (iso) => {
+    if (!iso) return '—';
+    try {
+      return new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    } catch (_) {
+      return String(iso).slice(0, 10);
+    }
+  };
+
+  const handleExportVersion = async (ver) => {
+    try {
+      const res = await api.get(
+        `/admin/timetable/versions/${encodeURIComponent(ver.versionCode)}/export-csv`,
+        { responseType: 'text' }
+      );
+      const csvText = typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
+
+      if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof document !== 'undefined') {
+        const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.setAttribute('download', `Timetable_${ver.versionCode}_Archive.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        showNotice('Archive Exported', `Downloaded ${ver.versionCode} complete slots & attendance CSV.`);
+        return;
+      }
+
+      await Share.share({
+        title: `Timetable ${ver.versionCode} Archive`,
+        message: csvText,
+      });
+    } catch (err) {
+      showNotice('Export Failed', err.response?.data?.message || err.message || 'Could not export version CSV.');
+    }
+  };
+
   const formatFileSize = (bytes) => {
     if (!bytes) return '';
     if (bytes < 1024) return `${bytes} B`;
@@ -608,6 +649,10 @@ export const HodTimetableManagerScreen = ({
 
           {loadingVersions ? (
             <ActivityIndicator color="#0a4d36" style={{ marginVertical: 10 }} />
+          ) : versions.length === 0 ? (
+            <Text style={styles.versionSlotText}>
+              No timetable versions uploaded yet. Upload your first timetable file below.
+            </Text>
           ) : (
             versions.map((ver) => (
               <View
@@ -636,10 +681,22 @@ export const HodTimetableManagerScreen = ({
                   <View style={{ marginLeft: 10, flex: 1 }}>
                     <Text style={styles.versionLabelText}>{ver.label}</Text>
                     <Text style={styles.versionSlotText}>
-                      Code: {ver.versionCode} · {ver.slotCount} Class Slots
+                      {ver.versionCode} · {ver.slotCount} Slots · {ver.sessionCount ?? 0} Attendance Sessions
+                    </Text>
+                    <Text style={styles.versionDurationText}>
+                      {ver.durationLabel || (ver.isActive ? 'Active' : 'Archived')} ({formatShortDate(ver.activeFrom)} → {ver.isActive ? 'Present' : formatShortDate(ver.activeUntil || ver.lastSessionDate)})
                     </Text>
                   </View>
                 </View>
+
+                <TouchableOpacity
+                  style={styles.versionExportBtn}
+                  onPress={() => handleExportVersion(ver)}
+                  activeOpacity={0.85}
+                >
+                  <Ionicons name="download-outline" size={14} color="#0a4d36" style={{ marginRight: 4 }} />
+                  <Text style={styles.versionExportBtnText}>CSV</Text>
+                </TouchableOpacity>
               </View>
             ))
           )}
@@ -982,6 +1039,28 @@ const styles = StyleSheet.create({
   versionSlotText: {
     fontSize: 11,
     color: '#64748b',
+  },
+  versionDurationText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#0a4d36',
+    marginTop: 2,
+  },
+  versionExportBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#e6f7ef',
+    borderWidth: 1,
+    borderColor: '#86efac',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    marginLeft: 8,
+  },
+  versionExportBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#0a4d36',
   },
   safetyGuaranteeRow: {
     flexDirection: 'row',

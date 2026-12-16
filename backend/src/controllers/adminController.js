@@ -7,7 +7,68 @@ import emailService from '../services/emailService.js';
 import { buildTeacherLookupIndex, resolveOrCreateTeacher } from '../utils/teacherMatcher.js';
 import { validateUploadedFileSignature, safeUnlink } from '../utils/fileUploadSecurity.js';
 import { logAdminAction } from '../utils/auditLogger.js';
-import { isWithinHodDepartmentScope } from '../utils/securityHelpers.js';
+import { isWithinHodDepartmentScope, escapeCsvCell } from '../utils/securityHelpers.js';
+
+/**
+ * Ensures each timetable upload receives a distinct versionCode so a later upload
+ * never overwrites an archived timetable's history or duration.
+ */
+async function resolveUniqueVersionCode(requestedCode) {
+  const base = String(requestedCode || 'v1.0').trim() || 'v1.0';
+  const [savedVersions, existingSlots] = await Promise.all([
+    prisma.timetableVersion.findMany({ select: { versionCode: true } }),
+    prisma.timetableSlot.findMany({
+      distinct: ['timetableVersion'],
+      select: { timetableVersion: true },
+    }),
+  ]);
+  const used = new Set([
+    ...savedVersions.map((v) => v.versionCode),
+    ...existingSlots.map((s) => s.timetableVersion),
+  ]);
+  if (!used.has(base)) return base;
+
+  const match = base.match(/^v?(\d+)/i);
+  let num = match ? parseInt(match[1], 10) + 1 : 2;
+  while (used.has(`v${num}.0`)) {
+    num++;
+  }
+  return `v${num}.0`;
+}
+
+/**
+ * Archives previously active slots and stamps archivedAt on the retiring TimetableVersion.
+ */
+async function archivePreviousTimetableVersions(prevActiveIds = []) {
+  if (prevActiveIds.length > 0) {
+    await prisma.timetableSlot.updateMany({
+      where: { id: { in: prevActiveIds } },
+      data: { isActive: false },
+    });
+  }
+  const now = new Date();
+  await prisma.timetableVersion.updateMany({
+    where: { isActive: true },
+    data: { isActive: false, archivedAt: now },
+  });
+}
+
+function formatVersionDuration(startAt, endAt, isActive) {
+  if (!startAt) return { durationDays: 0, durationLabel: isActive ? 'Ongoing' : 'Archived' };
+  const start = new Date(startAt).getTime();
+  const end = endAt ? new Date(endAt).getTime() : Date.now();
+  const diffDays = Math.max(1, Math.ceil((end - start) / (1000 * 60 * 60 * 24)));
+  const weeks = Math.floor(diffDays / 7);
+  const remDays = diffDays % 7;
+  let span = `${diffDays} day${diffDays === 1 ? '' : 's'}`;
+  if (weeks >= 1) {
+    span = remDays > 0 ? `${weeks} wk${weeks > 1 ? 's' : ''} ${remDays}d` : `${weeks} week${weeks > 1 ? 's' : ''}`;
+  }
+  return {
+    durationDays: diffDays,
+    durationLabel: isActive ? `Active · ${span}` : `Ran for ${span}`,
+  };
+}
 
 const DAYS_MAP = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
 
@@ -613,8 +674,9 @@ export const handleBulkImport = async (req, res) => {
     mimeType.includes('word') ||
     mimeType.includes('officedocument') ||
     headerMagic.startsWith('PK');
-  const versionName = (req.body?.versionCode || req.body?.versionName || 'v2.0').trim();
-  const versionLabel = (req.body?.versionLabel || `Timetable ${versionName}`).trim();
+  const requestedVersion = (req.body?.versionCode || req.body?.versionName || 'v1.0').trim();
+  let versionName = requestedVersion;
+  let versionLabel = (req.body?.versionLabel || `Timetable ${requestedVersion}`).trim();
 
   try {
     if (filePath) {
@@ -636,12 +698,16 @@ export const handleBulkImport = async (req, res) => {
         session: req.body?.session || '',
       });
     } else if (type === 'timetable') {
-      // Snapshot previously active slot IDs so a failed upload never wipes the live schedule
+      // Snapshot previously active slot IDs & ensure unique version code so history never overwrites
       const prevActiveSlots = await prisma.timetableSlot.findMany({
         where: { isActive: true },
         select: { id: true },
       });
       const prevActiveIds = prevActiveSlots.map((s) => s.id);
+      versionName = await resolveUniqueVersionCode(requestedVersion);
+      if (!req.body?.versionLabel) {
+        versionLabel = `Timetable ${versionName}`;
+      }
 
       if (isPdf) {
         result = await importTimetableFromPdf(filePath, versionName);
@@ -652,31 +718,15 @@ export const handleBulkImport = async (req, res) => {
       }
 
       if (result.imported > 0) {
-        if (req.body?.archivePrevious !== 'false' && prevActiveIds.length > 0) {
-          await prisma.timetableSlot.updateMany({
-            where: { id: { in: prevActiveIds } },
-            data: { isActive: false },
-          });
-        }
-
-        // Persist TimetableVersion metadata and mark new version active
         if (req.body?.archivePrevious !== 'false') {
-          await prisma.timetableVersion.updateMany({
-            data: { isActive: false },
-          });
+          await archivePreviousTimetableVersions(prevActiveIds);
         }
-        await prisma.timetableVersion.upsert({
-          where: { versionCode: versionName },
-          update: {
-            label: versionLabel,
-            isActive: true,
-            slotCount: result.imported,
-            uploadedBy: req.user?.fullName || 'HOD/Admin',
-          },
-          create: {
+        await prisma.timetableVersion.create({
+          data: {
             versionCode: versionName,
             label: versionLabel,
             isActive: true,
+            archivedAt: null,
             slotCount: result.imported,
             uploadedBy: req.user?.fullName || 'HOD/Admin',
           },
@@ -1459,7 +1509,12 @@ export const getTeacherAttendanceRecordsForAdmin = async (req, res) => {
  */
 export const importTimetablePasteAndSmartUpdate = async (req, res) => {
   try {
-    const { rawText, versionName = 'v2.0', versionLabel = 'Updated Academic Timetable', archivePrevious = true } = req.body;
+    const {
+      rawText,
+      versionName: requestedVer = 'v2.0',
+      versionLabel: requestedLabel,
+      archivePrevious = true,
+    } = req.body;
 
     if (!rawText || !rawText.trim()) {
       return res.status(400).json({ success: false, message: 'Timetable text content is required.' });
@@ -1470,6 +1525,8 @@ export const importTimetablePasteAndSmartUpdate = async (req, res) => {
       return res.status(400).json({ success: false, message: 'No valid lines found in pasted timetable.' });
     }
 
+    const versionName = await resolveUniqueVersionCode(requestedVer);
+    const versionLabel = (requestedLabel || `Timetable ${versionName}`).trim();
     const tempSecret = process.env.DEFAULT_IMPORT_PASSWORD || crypto.randomBytes(12).toString('base64url');
     const defaultPassword = await bcrypt.hash(tempSecret, 10);
 
@@ -1487,7 +1544,13 @@ export const importTimetablePasteAndSmartUpdate = async (req, res) => {
     const sectionMap = new Map(sections.map((s) => [s.name.toUpperCase(), s.id]));
     const roomMap = new Map(rooms.map((r) => [r.roomNumber.toUpperCase(), r.id]));
 
-    const defaultDeptId = depts[0]?.id;
+    let defaultDeptId = depts[0]?.id;
+    if (!defaultDeptId) {
+      const genDept = await prisma.department.create({
+        data: { name: 'General Academic Department', code: 'GEN' },
+      });
+      defaultDeptId = genDept.id;
+    }
 
     let importedCount = 0;
     const errors = [];
@@ -1578,29 +1641,16 @@ export const importTimetablePasteAndSmartUpdate = async (req, res) => {
       });
     }
 
-    // Archive previous timetable slots ONLY after new timetable succeeded
-    if (archivePrevious && prevActiveIds.length > 0) {
-      await prisma.timetableSlot.updateMany({
-        where: { id: { in: prevActiveIds } },
-        data: { isActive: false },
-      });
-    }
-
+    // Archive previous timetable slots & stamp archivedAt ONLY after new timetable succeeded
     if (archivePrevious) {
-      await prisma.timetableVersion.updateMany({ data: { isActive: false } });
+      await archivePreviousTimetableVersions(prevActiveIds);
     }
-    await prisma.timetableVersion.upsert({
-      where: { versionCode: versionName },
-      update: {
-        label: versionLabel || `Timetable ${versionName}`,
-        isActive: true,
-        slotCount: importedCount,
-        uploadedBy: req.user?.fullName || 'HOD/Admin',
-      },
-      create: {
+    await prisma.timetableVersion.create({
+      data: {
         versionCode: versionName,
-        label: versionLabel || `Timetable ${versionName}`,
+        label: versionLabel,
         isActive: true,
+        archivedAt: null,
         slotCount: importedCount,
         uploadedBy: req.user?.fullName || 'HOD/Admin',
       },
@@ -1631,47 +1681,209 @@ export const importTimetablePasteAndSmartUpdate = async (req, res) => {
  */
 export const getTimetableVersions = async (req, res) => {
   try {
-    const [slots, savedVersions] = await Promise.all([
+    const slotWhere = {};
+    if (req.user.role === 'HOD' && req.user.departmentId) {
+      slotWhere.OR = [
+        { course: { departmentId: req.user.departmentId } },
+        { section: { departmentId: req.user.departmentId } },
+      ];
+    }
+
+    const [slots, savedVersions, sessionStats] = await Promise.all([
       prisma.timetableSlot.findMany({
-        select: { timetableVersion: true, isActive: true },
+        where: slotWhere,
+        select: { timetableVersion: true, isActive: true, createdAt: true },
       }),
       prisma.timetableVersion.findMany({
         orderBy: { createdAt: 'desc' },
       }),
+      prisma.attendanceSession.groupBy({
+        by: ['timetableVersion'],
+        where: req.user.role === 'HOD' && req.user.departmentId ? { timetableSlot: slotWhere } : {},
+        _count: { id: true },
+        _min: { date: true },
+        _max: { date: true },
+      }),
     ]);
 
-    const labelMap = new Map(savedVersions.map((v) => [v.versionCode, v.label]));
+    const metaMap = new Map(savedVersions.map((v) => [v.versionCode, v]));
+    const sessMap = new Map(sessionStats.map((s) => [s.timetableVersion || 'v1.0', s]));
     const versionMap = {};
 
     slots.forEach((s) => {
       const v = s.timetableVersion || 'v1.0';
       if (!versionMap[v]) {
+        const meta = metaMap.get(v);
+        const sStat = sessMap.get(v);
+        const activeFrom = meta?.createdAt || s.createdAt;
+        const activeUntil = meta?.archivedAt || null;
         versionMap[v] = {
           versionCode: v,
-          label: labelMap.get(v) || (v === 'v1.0' ? 'Initial Official Timetable (v1.0)' : `Timetable ${v}`),
+          label: meta?.label || (v === 'v1.0' ? 'Initial Official Timetable (v1.0)' : `Timetable ${v}`),
           slotCount: 0,
-          isActive: false,
+          sessionCount: sStat?._count?.id || 0,
+          firstSessionDate: sStat?._min?.date || null,
+          lastSessionDate: sStat?._max?.date || null,
+          isActive: Boolean(meta?.isActive),
+          uploadedBy: meta?.uploadedBy || null,
+          activeFrom,
+          activeUntil,
         };
       }
       versionMap[v].slotCount++;
       if (s.isActive) versionMap[v].isActive = true;
     });
 
-    // Active versions first, then newest
-    const versions = Object.values(versionMap).sort((a, b) => Number(b.isActive) - Number(a.isActive));
-    if (versions.length === 0) {
-      versions.push({
-        versionCode: 'v1.0',
-        label: 'Initial Official Timetable (v1.0)',
-        slotCount: 0,
-        isActive: true,
-      });
-    }
+    const versions = Object.values(versionMap)
+      .map((item) => {
+        const dur = formatVersionDuration(
+          item.activeFrom,
+          item.isActive ? null : item.activeUntil || item.lastSessionDate,
+          item.isActive
+        );
+        return {
+          ...item,
+          durationDays: dur.durationDays,
+          durationLabel: dur.durationLabel,
+        };
+      })
+      .sort((a, b) => Number(b.isActive) - Number(a.isActive) || new Date(b.activeFrom) - new Date(a.activeFrom));
 
     res.json({ success: true, versions });
   } catch (err) {
     console.error('Error fetching timetable versions:', err);
     res.status(500).json({ success: false, message: 'Failed to fetch timetable versions.' });
+  }
+};
+
+/**
+ * HOD / Admin: Export complete archived or active Timetable Version data (Slots + Attendance Logs) as CSV
+ */
+export const exportTimetableVersionCsv = async (req, res) => {
+  try {
+    const versionCode = String(req.params.versionCode || '').trim();
+    if (!versionCode) {
+      return res.status(400).json({ success: false, message: 'Timetable version code is required.' });
+    }
+
+    const slotWhere = { timetableVersion: versionCode };
+    if (req.user.role === 'HOD' && req.user.departmentId) {
+      slotWhere.OR = [
+        { course: { departmentId: req.user.departmentId } },
+        { section: { departmentId: req.user.departmentId } },
+      ];
+    }
+
+    const [versionMeta, slots] = await Promise.all([
+      prisma.timetableVersion.findUnique({ where: { versionCode } }),
+      prisma.timetableSlot.findMany({
+        where: slotWhere,
+        include: {
+          course: true,
+          section: true,
+          teacher: { select: { fullName: true, employeeOrRollId: true, email: true } },
+          room: true,
+          sessions: {
+            orderBy: { date: 'asc' },
+            include: {
+              studentRecords: {
+                include: {
+                  student: { select: { fullName: true, employeeOrRollId: true } },
+                },
+              },
+            },
+          },
+        },
+        orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
+      }),
+    ]);
+
+    if (slots.length === 0) {
+      return res.status(404).json({ success: false, message: `No slots found for timetable ${versionCode}.` });
+    }
+
+    const csvRows = [];
+    csvRows.push([
+      'Version',
+      'Version Label',
+      'Version Status',
+      'Active From',
+      'Archived At',
+      'Day',
+      'Time Slot',
+      'Course Code',
+      'Course Title',
+      'Section',
+      'Room',
+      'Teacher Name',
+      'Teacher ID',
+      'Session Date',
+      'Teacher Status',
+      'Student Roll No',
+      'Student Name',
+      'Student Status',
+    ].join(','));
+
+    const activeFromStr = versionMeta?.createdAt ? new Date(versionMeta.createdAt).toISOString().split('T')[0] : '';
+    const archivedAtStr = versionMeta?.archivedAt ? new Date(versionMeta.archivedAt).toISOString().split('T')[0] : 'Active';
+
+    for (const slot of slots) {
+      const slotMeta = [
+        escapeCsvCell(versionCode),
+        escapeCsvCell(versionMeta?.label || versionCode),
+        escapeCsvCell(slot.isActive ? 'ACTIVE' : 'ARCHIVED'),
+        escapeCsvCell(activeFromStr),
+        escapeCsvCell(archivedAtStr),
+        escapeCsvCell(slot.dayOfWeek),
+        escapeCsvCell(`${slot.startTime}-${slot.endTime}`),
+        escapeCsvCell(slot.course?.code),
+        escapeCsvCell(slot.course?.title),
+        escapeCsvCell(slot.section?.name),
+        escapeCsvCell(slot.room?.roomNumber),
+        escapeCsvCell(slot.teacher?.fullName),
+        escapeCsvCell(slot.teacher?.employeeOrRollId),
+      ];
+
+      if (slot.sessions.length === 0) {
+        csvRows.push([...slotMeta, escapeCsvCell('No Session Marked'), '', '', '', ''].join(','));
+        continue;
+      }
+
+      for (const sess of slot.sessions) {
+        const sessDate = new Date(sess.date).toISOString().split('T')[0];
+        if (sess.studentRecords.length === 0) {
+          csvRows.push([
+            ...slotMeta,
+            escapeCsvCell(sessDate),
+            escapeCsvCell(sess.teacherStatus),
+            '',
+            '',
+            escapeCsvCell('Teacher Only'),
+          ].join(','));
+          continue;
+        }
+
+        for (const rec of sess.studentRecords) {
+          csvRows.push([
+            ...slotMeta,
+            escapeCsvCell(sessDate),
+            escapeCsvCell(sess.teacherStatus),
+            escapeCsvCell(rec.student?.employeeOrRollId),
+            escapeCsvCell(rec.student?.fullName),
+            escapeCsvCell(rec.status),
+          ].join(','));
+        }
+      }
+    }
+
+    const safeVer = versionCode.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const csvContent = '\uFEFF' + csvRows.join('\r\n');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="Timetable_${safeVer}_Archive.csv"`);
+    res.status(200).send(csvContent);
+  } catch (err) {
+    console.error('Error exporting timetable version CSV:', err);
+    res.status(500).json({ success: false, message: 'Failed to export timetable version archive.' });
   }
 };
 
