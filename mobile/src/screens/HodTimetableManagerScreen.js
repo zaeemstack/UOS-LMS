@@ -11,6 +11,7 @@ import {
   SafeAreaView,
   Platform,
   Share,
+  Modal,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
@@ -34,6 +35,14 @@ export const HodTimetableManagerScreen = ({
   const [importResult, setImportResult] = useState(null);
   const [showManualPaste, setShowManualPaste] = useState(false);
   const [pastedText, setPastedText] = useState('');
+
+  // Archive Viewer Modal State (View + Download any uploaded timetable)
+  const [archiveModalVisible, setArchiveModalVisible] = useState(false);
+  const [archiveDetail, setArchiveDetail] = useState(null);
+  const [loadingArchiveDetail, setLoadingArchiveDetail] = useState(false);
+  const [archiveDayFilter, setArchiveDayFilter] = useState('ALL');
+  const [archiveQuery, setArchiveQuery] = useState('');
+  const [expandedSlotId, setExpandedSlotId] = useState(null);
 
   // Student Roster Enrollment State (HOD / Admin)
   const [sections, setSections] = useState([]);
@@ -321,6 +330,34 @@ export const HodTimetableManagerScreen = ({
     }
   };
 
+  const handleOpenVersionArchive = async (ver) => {
+    try {
+      Haptics.selectionAsync();
+    } catch (_) {}
+    setArchiveModalVisible(true);
+    setLoadingArchiveDetail(true);
+    setArchiveDetail(null);
+    setArchiveDayFilter('ALL');
+    setArchiveQuery('');
+    setExpandedSlotId(null);
+    try {
+      const res = await api.get(
+        `/admin/timetable/versions/${encodeURIComponent(ver.versionCode)}/details`
+      );
+      if (res.data?.success) {
+        setArchiveDetail(res.data);
+      }
+    } catch (err) {
+      showNotice(
+        'Load Failed',
+        err.response?.data?.message || err.message || 'Could not load timetable details.'
+      );
+      setArchiveModalVisible(false);
+    } finally {
+      setLoadingArchiveDetail(false);
+    }
+  };
+
   const handleExportVersion = async (ver) => {
     try {
       const res = await api.get(
@@ -373,15 +410,21 @@ export const HodTimetableManagerScreen = ({
       <View style={styles.header}>
         <Text style={styles.headerSub}>Department Administration</Text>
         <Text style={styles.headerTitle}>
-          {managerMode === 'students' ? 'Class student enrollment' : 'Timetable engine & versions'}
+          {managerMode === 'students'
+            ? 'Class student enrollment'
+            : managerMode === 'archives'
+            ? 'All uploaded timetables'
+            : 'Timetable engine & versions'}
         </Text>
         <Text style={styles.headerNote}>
           {managerMode === 'students'
             ? 'Upload student lists (CSV, PDF, DOC) with Class, Semester & Section — automatically synced to teacher rosters.'
+            : managerMode === 'archives'
+            ? 'Tap any uploaded timetable to inspect every class, session & student attendance or download full CSV.'
             : 'Upload timetable file (PDF, CSV, DOC) to update all teacher schedules and safely archive past data.'}
         </Text>
 
-        {/* Segmented Switcher: Timetable vs Add Students */}
+        {/* Segmented Switcher: Upload | Archives | Students */}
         <View style={styles.modeSwitchBar}>
           <TouchableOpacity
             style={[styles.modeTab, managerMode === 'timetable' && styles.modeTabActive]}
@@ -390,12 +433,31 @@ export const HodTimetableManagerScreen = ({
           >
             <Ionicons
               name="layers-outline"
-              size={15}
+              size={14}
               color={managerMode === 'timetable' ? '#0a4d36' : 'rgba(255,255,255,0.85)'}
-              style={{ marginRight: 6 }}
+              style={{ marginRight: 4 }}
             />
             <Text style={[styles.modeTabText, managerMode === 'timetable' && styles.modeTabTextActive]}>
-              Timetable Upload
+              Upload
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.modeTab, managerMode === 'archives' && styles.modeTabActive]}
+            onPress={() => {
+              setManagerMode('archives');
+              fetchVersions();
+            }}
+            activeOpacity={0.85}
+          >
+            <Ionicons
+              name="archive-outline"
+              size={14}
+              color={managerMode === 'archives' ? '#0a4d36' : 'rgba(255,255,255,0.85)'}
+              style={{ marginRight: 4 }}
+            />
+            <Text style={[styles.modeTabText, managerMode === 'archives' && styles.modeTabTextActive]}>
+              Archives ({versions.length})
             </Text>
           </TouchableOpacity>
 
@@ -406,19 +468,95 @@ export const HodTimetableManagerScreen = ({
           >
             <Ionicons
               name="school-outline"
-              size={15}
+              size={14}
               color={managerMode === 'students' ? '#0a4d36' : 'rgba(255,255,255,0.85)'}
-              style={{ marginRight: 6 }}
+              style={{ marginRight: 4 }}
             />
             <Text style={[styles.modeTabText, managerMode === 'students' && styles.modeTabTextActive]}>
-              Add Class Students
+              Students
             </Text>
           </TouchableOpacity>
         </View>
       </View>
 
       <ScrollView style={styles.body} contentContainerStyle={styles.scrollPadding}>
-        {managerMode === 'students' ? (
+        {managerMode === 'archives' ? (
+          <View style={styles.versionCard}>
+            <View style={styles.versionCardHeader}>
+              <Ionicons name="folder-open-outline" size={18} color="#0a4d36" style={{ marginRight: 6 }} />
+              <Text style={styles.versionCardTitle}>All Uploaded Timetables ({versions.length})</Text>
+            </View>
+            <Text style={styles.versionCardSub}>
+              Tap any timetable to inspect all scheduled classes, attendance sessions &amp; student logs, or download CSV directly.
+            </Text>
+
+            {loadingVersions ? (
+              <ActivityIndicator color="#0a4d36" style={{ marginVertical: 16 }} />
+            ) : versions.length === 0 ? (
+              <Text style={styles.versionSlotText}>
+                No timetables uploaded yet. Switch to Upload to import your first timetable.
+              </Text>
+            ) : (
+              versions.map((ver) => (
+                <TouchableOpacity
+                  key={ver.versionCode}
+                  style={[
+                    styles.versionItem,
+                    ver.isActive ? styles.versionItemActive : styles.versionItemArchived,
+                  ]}
+                  onPress={() => handleOpenVersionArchive(ver)}
+                  activeOpacity={0.82}
+                >
+                  <View style={styles.versionItemLeft}>
+                    <View
+                      style={[
+                        styles.versionBadge,
+                        ver.isActive ? styles.badgeActive : styles.badgeArchived,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.versionBadgeText,
+                          ver.isActive ? styles.textActive : styles.textArchived,
+                        ]}
+                      >
+                        {ver.isActive ? '🟢 ACTIVE' : '📁 ARCHIVED'}
+                      </Text>
+                    </View>
+                    <View style={{ marginLeft: 10, flex: 1 }}>
+                      <Text style={styles.versionLabelText}>{ver.label}</Text>
+                      <Text style={styles.versionSlotText}>
+                        {ver.versionCode} · {ver.slotCount} Slots · {ver.sessionCount ?? 0} Sessions Saved
+                      </Text>
+                      <Text style={styles.versionDurationText}>
+                        {ver.durationLabel || (ver.isActive ? 'Active' : 'Archived')} ({formatShortDate(ver.activeFrom)} → {ver.isActive ? 'Present' : formatShortDate(ver.activeUntil || ver.lastSessionDate)})
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                    <TouchableOpacity
+                      style={styles.versionViewBtn}
+                      onPress={() => handleOpenVersionArchive(ver)}
+                      activeOpacity={0.85}
+                    >
+                      <Ionicons name="eye-outline" size={13} color="#ffffff" style={{ marginRight: 4 }} />
+                      <Text style={styles.versionViewBtnText}>View</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.versionExportBtn}
+                      onPress={() => handleExportVersion(ver)}
+                      activeOpacity={0.85}
+                    >
+                      <Ionicons name="download-outline" size={13} color="#0a4d36" style={{ marginRight: 4 }} />
+                      <Text style={styles.versionExportBtnText}>CSV</Text>
+                    </TouchableOpacity>
+                  </View>
+                </TouchableOpacity>
+              ))
+            )}
+          </View>
+        ) : managerMode === 'students' ? (
           <>
             {/* Active Timetable Classes Quick-Link Card */}
             <View style={styles.versionCard}>
@@ -655,12 +793,14 @@ export const HodTimetableManagerScreen = ({
             </Text>
           ) : (
             versions.map((ver) => (
-              <View
+              <TouchableOpacity
                 key={ver.versionCode}
                 style={[
                   styles.versionItem,
                   ver.isActive ? styles.versionItemActive : styles.versionItemArchived,
                 ]}
+                onPress={() => handleOpenVersionArchive(ver)}
+                activeOpacity={0.82}
               >
                 <View style={styles.versionItemLeft}>
                   <View
@@ -697,7 +837,7 @@ export const HodTimetableManagerScreen = ({
                   <Ionicons name="download-outline" size={14} color="#0a4d36" style={{ marginRight: 4 }} />
                   <Text style={styles.versionExportBtnText}>CSV</Text>
                 </TouchableOpacity>
-              </View>
+              </TouchableOpacity>
             ))
           )}
 
@@ -867,6 +1007,179 @@ export const HodTimetableManagerScreen = ({
       </ScrollView>
 
       <PortalBottomNav variant="hod" activeTab={activeTab} onTabChange={onTabChange} />
+
+      {/* Full Timetable Archive Viewer & Download Modal */}
+      <Modal
+        visible={archiveModalVisible}
+        animationType="slide"
+        onRequestClose={() => setArchiveModalVisible(false)}
+      >
+        <SafeAreaView style={styles.modalSafe}>
+          <View style={styles.modalHeader}>
+            <TouchableOpacity
+              style={styles.modalBackBtn}
+              onPress={() => setArchiveModalVisible(false)}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="arrow-back" size={18} color="#ffffff" style={{ marginRight: 6 }} />
+              <Text style={styles.modalBackText}>Back</Text>
+            </TouchableOpacity>
+
+            <Text style={styles.modalTitle} numberOfLines={1}>
+              {archiveDetail?.version?.label || 'Timetable Archive'}
+            </Text>
+            <Text style={styles.modalMeta}>
+              {archiveDetail?.version
+                ? `${archiveDetail.version.versionCode} · ${archiveDetail.version.durationLabel} (${formatShortDate(archiveDetail.version.activeFrom)} → ${archiveDetail.version.isActive ? 'Present' : formatShortDate(archiveDetail.version.activeUntil)})`
+                : 'Loading timetable archive...'}
+            </Text>
+          </View>
+
+          {loadingArchiveDetail ? (
+            <View style={styles.modalCenter}>
+              <ActivityIndicator size="large" color="#0a4d36" />
+              <Text style={{ color: '#475569', marginTop: 10 }}>Loading slots &amp; attendance records...</Text>
+            </View>
+          ) : archiveDetail ? (
+            <ScrollView style={styles.modalBody} contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
+              {/* Prominent Download CSV Button */}
+              <TouchableOpacity
+                style={styles.modalDownloadBtn}
+                onPress={() => handleExportVersion(archiveDetail.version)}
+                activeOpacity={0.85}
+              >
+                <Ionicons name="download-outline" size={18} color="#0a4d36" style={{ marginRight: 8 }} />
+                <Text style={styles.modalDownloadText}>
+                  Download Complete Timetable &amp; Attendance CSV
+                </Text>
+              </TouchableOpacity>
+
+              {/* Summary KPI Grid */}
+              <View style={styles.archiveKpiRow}>
+                <View style={styles.archiveKpiBox}>
+                  <Text style={styles.archiveKpiNum}>{archiveDetail.version.totalSlots}</Text>
+                  <Text style={styles.archiveKpiLbl}>Slots</Text>
+                </View>
+                <View style={styles.archiveKpiBox}>
+                  <Text style={styles.archiveKpiNum}>{archiveDetail.version.totalSessions}</Text>
+                  <Text style={styles.archiveKpiLbl}>Sessions</Text>
+                </View>
+                <View style={styles.archiveKpiBox}>
+                  <Text style={[styles.archiveKpiNum, { color: '#047857' }]}>
+                    {archiveDetail.version.totalPresent}
+                  </Text>
+                  <Text style={styles.archiveKpiLbl}>Present</Text>
+                </View>
+                <View style={styles.archiveKpiBox}>
+                  <Text style={[styles.archiveKpiNum, { color: '#dc2626' }]}>
+                    {archiveDetail.version.totalAbsent}
+                  </Text>
+                  <Text style={styles.archiveKpiLbl}>Absent</Text>
+                </View>
+                <View style={styles.archiveKpiBox}>
+                  <Text style={[styles.archiveKpiNum, { color: '#0a4d36' }]}>
+                    {archiveDetail.version.overallPercentage}%
+                  </Text>
+                  <Text style={styles.archiveKpiLbl}>Avg %</Text>
+                </View>
+              </View>
+
+              {/* Search & Day Filters */}
+              <TextInput
+                style={styles.archiveSearchInput}
+                value={archiveQuery}
+                onChangeText={setArchiveQuery}
+                placeholder="Filter by teacher, course, section, or room..."
+                placeholderTextColor="#94a3b8"
+              />
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={{ marginBottom: 12 }}
+                contentContainerStyle={{ gap: 6 }}
+              >
+                {['ALL', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'].map((d) => (
+                  <TouchableOpacity
+                    key={d}
+                    style={[styles.dayChip, archiveDayFilter === d && styles.dayChipActive]}
+                    onPress={() => setArchiveDayFilter(d)}
+                  >
+                    <Text style={[styles.dayChipText, archiveDayFilter === d && styles.dayChipTextActive]}>
+                      {d === 'ALL' ? 'All Days' : d.slice(0, 3)}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+
+              {/* Filtered Slots List */}
+              {(archiveDetail.slots || [])
+                .filter((s) => archiveDayFilter === 'ALL' || (s.dayOfWeek || '').toUpperCase() === archiveDayFilter)
+                .filter((s) => {
+                  const q = archiveQuery.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    (s.courseCode || '').toLowerCase().includes(q) ||
+                    (s.courseTitle || '').toLowerCase().includes(q) ||
+                    (s.teacherName || '').toLowerCase().includes(q) ||
+                    (s.sectionName || '').toLowerCase().includes(q) ||
+                    (s.roomNumber || '').toLowerCase().includes(q)
+                  );
+                })
+                .map((slot) => {
+                  const isExpanded = expandedSlotId === slot.id;
+                  return (
+                    <View key={slot.id} style={styles.archiveSlotCard}>
+                      <TouchableOpacity
+                        onPress={() => setExpandedSlotId(isExpanded ? null : slot.id)}
+                        activeOpacity={0.82}
+                      >
+                        <View style={styles.archiveSlotTop}>
+                          <Text style={styles.archiveSlotDay}>
+                            {slot.dayOfWeek} · {slot.startTime}–{slot.endTime}
+                          </Text>
+                          <Text style={styles.archiveSlotSessBadge}>
+                            {slot.sessionsCount} Session{slot.sessionsCount === 1 ? '' : 's'}
+                          </Text>
+                        </View>
+                        <Text style={styles.archiveSlotCourse}>
+                          {slot.courseCode} · {slot.courseTitle}
+                        </Text>
+                        <Text style={styles.archiveSlotMeta}>
+                          {slot.teacherName} · Sec {slot.sectionName} · Room {slot.roomNumber}
+                        </Text>
+                      </TouchableOpacity>
+
+                      {isExpanded && (
+                        <View style={styles.expandedBox}>
+                          {slot.sessions.length === 0 ? (
+                            <Text style={styles.emptySessText}>No attendance session marked for this slot yet.</Text>
+                          ) : (
+                            slot.sessions.map((sess) => (
+                              <View key={sess.id} style={styles.sessRow}>
+                                <View style={styles.sessHeaderRow}>
+                                  <Text style={styles.sessDateText}>📅 {sess.date} ({sess.teacherStatus})</Text>
+                                  <Text style={styles.sessStatsText}>
+                                    {sess.presentCount}P · {sess.absentCount}A · {sess.lateCount}L
+                                  </Text>
+                                </View>
+                                {sess.students.map((stu, idx) => (
+                                  <Text key={idx} style={styles.stuLine}>
+                                    • {stu.rollNumber} — {stu.fullName}: {stu.status}
+                                  </Text>
+                                ))}
+                              </View>
+                            ))
+                          )}
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+            </ScrollView>
+          ) : null}
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -1333,5 +1646,199 @@ const styles = StyleSheet.create({
   navLabelActive: {
     color: '#0a4d36',
     fontWeight: '700',
+  },
+  versionViewBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0a4d36',
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  versionViewBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  modalSafe: {
+    flex: 1,
+    backgroundColor: '#0a4d36',
+  },
+  modalHeader: {
+    backgroundColor: '#0a4d36',
+    paddingHorizontal: 18,
+    paddingTop: Platform.OS === 'android' ? 32 : 12,
+    paddingBottom: 14,
+  },
+  modalBackBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    marginBottom: 8,
+  },
+  modalBackText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  modalTitle: {
+    color: '#ffffff',
+    fontSize: 19,
+    fontWeight: '800',
+  },
+  modalMeta: {
+    color: '#d1fae5',
+    fontSize: 12,
+    marginTop: 2,
+  },
+  modalCenter: {
+    flex: 1,
+    backgroundColor: '#f8fafc',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalBody: {
+    flex: 1,
+    backgroundColor: '#f8fafc',
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+  },
+  modalDownloadBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#f2b737',
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    marginBottom: 14,
+  },
+  modalDownloadText: {
+    color: '#0a4d36',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  archiveKpiRow: {
+    flexDirection: 'row',
+    gap: 6,
+    marginBottom: 12,
+  },
+  archiveKpiBox: {
+    flex: 1,
+    backgroundColor: '#ffffff',
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  archiveKpiNum: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0f172a',
+  },
+  archiveKpiLbl: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#64748b',
+    marginTop: 2,
+  },
+  archiveSearchInput: {
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 13,
+    color: '#0f172a',
+    marginBottom: 10,
+  },
+  dayChip: {
+    backgroundColor: '#e2e8f0',
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  dayChipActive: {
+    backgroundColor: '#0a4d36',
+  },
+  dayChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  dayChipTextActive: {
+    color: '#ffffff',
+  },
+  archiveSlotCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  archiveSlotTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  archiveSlotDay: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#0a4d36',
+  },
+  archiveSlotSessBadge: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  archiveSlotCourse: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0f172a',
+  },
+  archiveSlotMeta: {
+    fontSize: 12,
+    color: '#64748b',
+    marginTop: 2,
+  },
+  expandedBox: {
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#f1f5f9',
+  },
+  emptySessText: {
+    fontSize: 12,
+    color: '#94a3b8',
+    fontStyle: 'italic',
+  },
+  sessRow: {
+    backgroundColor: '#f8fafc',
+    borderRadius: 8,
+    padding: 8,
+    marginBottom: 6,
+  },
+  sessHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  sessDateText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0f172a',
+  },
+  sessStatsText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#047857',
+  },
+  stuLine: {
+    fontSize: 11,
+    color: '#334155',
+    marginTop: 2,
   },
 });

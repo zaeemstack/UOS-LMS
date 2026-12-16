@@ -1756,6 +1756,150 @@ export const getTimetableVersions = async (req, res) => {
   }
 };
 
+async function fetchVersionSlotsWithRecords(reqUser, versionCode) {
+  const slotWhere = { timetableVersion: versionCode };
+  if (reqUser.role === 'HOD' && reqUser.departmentId) {
+    slotWhere.OR = [
+      { course: { departmentId: reqUser.departmentId } },
+      { section: { departmentId: reqUser.departmentId } },
+    ];
+  }
+
+  const [versionMeta, slots] = await Promise.all([
+    prisma.timetableVersion.findUnique({ where: { versionCode } }),
+    prisma.timetableSlot.findMany({
+      where: slotWhere,
+      include: {
+        course: true,
+        section: true,
+        teacher: { select: { fullName: true, employeeOrRollId: true, email: true } },
+        room: true,
+        sessions: {
+          orderBy: { date: 'asc' },
+          include: {
+            studentRecords: {
+              include: {
+                student: { select: { fullName: true, employeeOrRollId: true } },
+              },
+            },
+          },
+        },
+      },
+      orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
+    }),
+  ]);
+
+  return { versionMeta, slots };
+}
+
+/**
+ * HOD / Admin: View full Timetable Version details (slots, dates, duration, and attendance logs)
+ */
+export const getTimetableVersionDetails = async (req, res) => {
+  try {
+    const versionCode = String(req.params.versionCode || '').trim();
+    if (!versionCode) {
+      return res.status(400).json({ success: false, message: 'Timetable version code is required.' });
+    }
+
+    const { versionMeta, slots } = await fetchVersionSlotsWithRecords(req.user, versionCode);
+    if (slots.length === 0) {
+      return res.status(404).json({ success: false, message: `No slots found for timetable ${versionCode}.` });
+    }
+
+    const isActive = slots.some((s) => s.isActive) || Boolean(versionMeta?.isActive);
+    const activeFrom = versionMeta?.createdAt || slots[0]?.createdAt;
+    let totalSessions = 0;
+    let totalStudentLogs = 0;
+    let totalPresent = 0;
+    let totalAbsent = 0;
+    let totalLate = 0;
+    let lastSessDate = null;
+
+    const formattedSlots = slots.map((slot) => {
+      const sessions = slot.sessions.map((sess) => {
+        totalSessions++;
+        if (!lastSessDate || new Date(sess.date) > new Date(lastSessDate)) {
+          lastSessDate = sess.date;
+        }
+        let p = 0;
+        let a = 0;
+        let l = 0;
+        const students = sess.studentRecords.map((rec) => {
+          totalStudentLogs++;
+          if (rec.status === 'PRESENT') { p++; totalPresent++; }
+          else if (rec.status === 'ABSENT') { a++; totalAbsent++; }
+          else if (rec.status === 'LATE') { l++; totalLate++; }
+          return {
+            rollNumber: rec.student?.employeeOrRollId || '—',
+            fullName: rec.student?.fullName || 'Student',
+            status: rec.status,
+          };
+        });
+        return {
+          id: sess.id,
+          date: new Date(sess.date).toISOString().split('T')[0],
+          teacherStatus: sess.teacherStatus,
+          presentCount: p,
+          absentCount: a,
+          lateCount: l,
+          totalStudents: students.length,
+          students,
+        };
+      });
+
+      return {
+        id: slot.id,
+        dayOfWeek: slot.dayOfWeek,
+        startTime: slot.startTime,
+        endTime: slot.endTime,
+        courseCode: slot.course?.code || '',
+        courseTitle: slot.course?.title || '',
+        sectionName: slot.section?.name || '',
+        teacherName: slot.teacher?.fullName || '',
+        teacherId: slot.teacher?.employeeOrRollId || '',
+        roomNumber: slot.room?.roomNumber || '',
+        isActive: slot.isActive,
+        sessionsCount: sessions.length,
+        sessions,
+      };
+    });
+
+    const dur = formatVersionDuration(
+      activeFrom,
+      isActive ? null : versionMeta?.archivedAt || lastSessDate,
+      isActive
+    );
+    const overallPercentage =
+      totalStudentLogs > 0 ? Number((((totalPresent + totalLate) / totalStudentLogs) * 100).toFixed(2)) : 0;
+
+    res.json({
+      success: true,
+      version: {
+        versionCode,
+        label: versionMeta?.label || versionCode,
+        isActive,
+        uploadedBy: versionMeta?.uploadedBy || 'HOD/Admin',
+        activeFrom,
+        activeUntil: versionMeta?.archivedAt || null,
+        durationDays: dur.durationDays,
+        durationLabel: dur.durationLabel,
+        totalSlots: formattedSlots.length,
+        totalSessions,
+        totalStudentLogs,
+        totalPresent,
+        totalAbsent,
+        totalLate,
+        overallPercentage,
+      },
+      slots: formattedSlots,
+    });
+  } catch (err) {
+    console.error('Error fetching timetable version details:', err);
+    res.status(500).json({ success: false, message: 'Failed to load timetable archive details.' });
+  }
+};
+
 /**
  * HOD / Admin: Export complete archived or active Timetable Version data (Slots + Attendance Logs) as CSV
  */
@@ -1766,37 +1910,7 @@ export const exportTimetableVersionCsv = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Timetable version code is required.' });
     }
 
-    const slotWhere = { timetableVersion: versionCode };
-    if (req.user.role === 'HOD' && req.user.departmentId) {
-      slotWhere.OR = [
-        { course: { departmentId: req.user.departmentId } },
-        { section: { departmentId: req.user.departmentId } },
-      ];
-    }
-
-    const [versionMeta, slots] = await Promise.all([
-      prisma.timetableVersion.findUnique({ where: { versionCode } }),
-      prisma.timetableSlot.findMany({
-        where: slotWhere,
-        include: {
-          course: true,
-          section: true,
-          teacher: { select: { fullName: true, employeeOrRollId: true, email: true } },
-          room: true,
-          sessions: {
-            orderBy: { date: 'asc' },
-            include: {
-              studentRecords: {
-                include: {
-                  student: { select: { fullName: true, employeeOrRollId: true } },
-                },
-              },
-            },
-          },
-        },
-        orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
-      }),
-    ]);
+    const { versionMeta, slots } = await fetchVersionSlotsWithRecords(req.user, versionCode);
 
     if (slots.length === 0) {
       return res.status(404).json({ success: false, message: `No slots found for timetable ${versionCode}.` });

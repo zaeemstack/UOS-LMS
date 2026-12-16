@@ -25,6 +25,7 @@ import {
   getTeacherAttendanceRecordsForAdmin,
   importTimetablePasteAndSmartUpdate,
   getTimetableVersions,
+  getTimetableVersionDetails,
   exportTimetableVersionCsv,
   getAdminSections,
   importStudentsByAdmin,
@@ -82,6 +83,7 @@ router.post('/timetable/slot', createTimetableSlot);
 router.delete('/timetable/slot/:slotId', deleteTimetableSlot);
 router.post('/timetable/paste-import', importTimetablePasteAndSmartUpdate);
 router.get('/timetable/versions', getTimetableVersions);
+router.get('/timetable/versions/:versionCode/details', getTimetableVersionDetails);
 router.get('/timetable/versions/:versionCode/export-csv', exportTimetableVersionCsv);
 
 // Bulk CSV Upload Routes
