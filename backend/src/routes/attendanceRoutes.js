@@ -6,7 +6,7 @@ import {
   getTeacherOverrideRequests,
   importStudentsForClass,
 } from '../controllers/attendanceController.js';
-import { requireAuth } from '../middlewares/authMiddleware.js';
+import { requireAuth, requireRole } from '../middlewares/authMiddleware.js';
 import { ipFenceMiddleware } from '../middlewares/ipFenceMiddleware.js';
 import { uploadFileFilter } from '../utils/fileUploadSecurity.js';
 import multer from 'multer';
@@ -25,14 +25,17 @@ const upload = multer({
 
 const router = Router();
 
+// Attendance operations are strictly barred from MONITOR / STUDENT accounts
+router.use(requireAuth, requireRole('TEACHER', 'HOD', 'ADMIN'));
+
 // Strict Security: Attendance submission can ONLY be executed when connected to University Wi-Fi!
-router.post('/submit', requireAuth, ipFenceMiddleware({ logViolations: true }), submitDualAttendance);
-router.get('/history', requireAuth, getTeacherAttendanceHistory);
-router.post('/request-override', requireAuth, createOverrideRequest);
-router.get('/override-requests', requireAuth, getTeacherOverrideRequests);
+router.post('/submit', ipFenceMiddleware({ logViolations: true }), submitDualAttendance);
+router.get('/history', getTeacherAttendanceHistory);
+router.post('/request-override', createOverrideRequest);
+router.get('/override-requests', getTeacherOverrideRequests);
 
 // Teacher Class Student Roster Import (CSV, TXT, Excel-CSV list)
-router.post('/import-students', requireAuth, upload.single('file'), importStudentsForClass);
+router.post('/import-students', upload.single('file'), importStudentsForClass);
 
 export default router;
 

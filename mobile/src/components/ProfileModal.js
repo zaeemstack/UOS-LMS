@@ -57,6 +57,8 @@ export const ProfileModal = ({ visible, onClose, user, onSignOut }) => {
       ? 'Head of Department (HOD)'
       : user.role === 'ADMIN'
       ? 'System Administrator'
+      : user.role === 'MONITOR'
+      ? 'Classroom Monitor'
       : 'Faculty / Lecturer';
 
   const departmentDisplay =

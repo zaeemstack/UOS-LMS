@@ -13,6 +13,7 @@ import { HistoryScreen } from './src/screens/HistoryScreen';
 import { TeacherRequestScreen } from './src/screens/TeacherRequestScreen';
 import { TeacherRecordScreen } from './src/screens/TeacherRecordScreen';
 import { AttendanceSearchCalculatorScreen } from './src/screens/AttendanceSearchCalculatorScreen';
+import { MonitorPanelScreen } from './src/screens/MonitorPanelScreen';
 
 function MainNavigator() {
   const { user, loading } = useAuth();
@@ -42,6 +43,11 @@ function MainNavigator() {
   // Not logged in -> Show Public University Login Screen
   if (!user) {
     return <LoginScreen />;
+  }
+
+  // Dedicated Campus Class Monitoring Role (isolated from student/teacher attendance & admin tools)
+  if (user.role === 'MONITOR') {
+    return <MonitorPanelScreen />;
   }
 
   // Attendance marking mode (When either teacher or HOD taps "Mark attendance")

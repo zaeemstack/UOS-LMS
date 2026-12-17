@@ -10,26 +10,36 @@ import {
   Alert,
   SafeAreaView,
   Platform,
+  Modal,
+  Image,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import api from '../api/client';
+import api, { showNotice } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { PortalBottomNav } from '../components/PortalBottomNav';
 
 export const HodOverviewScreen = ({ onBack, onTabChange, activeTab = 'requests' }) => {
-  const { user } = useAuth();
+  const { user, token } = useAuth();
+  const [overviewSection, setOverviewSection] = useState('ALERTS'); // 'ALERTS' | 'OVERRIDES'
   const [requests, setRequests] = useState([]);
+  const [monitorAlerts, setMonitorAlerts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [actionLoadingId, setActionLoadingId] = useState(null);
+  const [photoModalUri, setPhotoModalUri] = useState(null);
+  const [loadingPhoto, setLoadingPhoto] = useState(false);
 
-  const fetchRequests = async () => {
+  const fetchOverviewData = async () => {
     try {
       setLoading(true);
-      const res = await api.get('/admin/override-requests');
-      if (res.data?.success) {
-        const list = res.data.requests || [];
+      const [reqRes, alertRes] = await Promise.allSettled([
+        api.get('/admin/override-requests'),
+        api.get('/monitoring/alerts'),
+      ]);
+
+      if (reqRes.status === 'fulfilled' && reqRes.value.data?.success) {
+        const list = reqRes.value.data.requests || [];
         setRequests(
           list.map((r) => ({
             id: r.id,
@@ -43,8 +53,19 @@ export const HodOverviewScreen = ({ onBack, onTabChange, activeTab = 'requests' 
       } else {
         setRequests([]);
       }
+
+      if (alertRes.status === 'fulfilled' && alertRes.value.data?.success) {
+        const list = alertRes.value.data.alerts || [];
+        setMonitorAlerts(list);
+        if (list.some((a) => a.status === 'OPEN')) {
+          setOverviewSection('ALERTS');
+        }
+      } else {
+        setMonitorAlerts([]);
+      }
     } catch (_) {
       setRequests([]);
+      setMonitorAlerts([]);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -52,12 +73,53 @@ export const HodOverviewScreen = ({ onBack, onTabChange, activeTab = 'requests' 
   };
 
   useEffect(() => {
-    fetchRequests();
+    fetchOverviewData();
   }, []);
 
   const onRefresh = () => {
     setRefreshing(true);
-    fetchRequests();
+    fetchOverviewData();
+  };
+
+  const handleReviewAlert = async (id, status) => {
+    setActionLoadingId(id);
+    try {
+      await api.post(`/monitoring/alerts/${id}/review`, { status });
+      setMonitorAlerts((prev) =>
+        prev.map((a) => (a.id === id ? { ...a, status, reviewedByName: user?.fullName } : a))
+      );
+      showNotice('Alert Updated', `Classroom inspection alert marked ${status}.`);
+    } catch (err) {
+      showNotice('Action Failed', err.response?.data?.message || err.message);
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleViewAlertPhoto = async (alertItem) => {
+    if (!alertItem?.photoUrl) return;
+    setLoadingPhoto(true);
+    setPhotoModalUri('LOADING');
+    try {
+      const resp = await api.get(alertItem.photoUrl, {
+        responseType: 'arraybuffer',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      const bytes = new Uint8Array(resp.data);
+      let binary = '';
+      for (let i = 0; i < bytes.byteLength; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      const b64 = typeof globalThis.btoa === 'function'
+        ? globalThis.btoa(binary)
+        : Buffer.from(bytes).toString('base64');
+      setPhotoModalUri(`data:image/jpeg;base64,${b64}`);
+    } catch (_) {
+      setPhotoModalUri(null);
+      showNotice('Photo Unavailable', 'Could not load monitoring photo.');
+    } finally {
+      setLoadingPhoto(false);
+    }
   };
 
   const handleReview = async (id, decision) => {
@@ -124,27 +186,133 @@ export const HodOverviewScreen = ({ onBack, onTabChange, activeTab = 'requests' 
           />
         }
       >
-        {/* 3 Stat KPI Cards in a row */}
+        {/* 3 Live Stat KPI Cards */}
         <View style={styles.kpiRow}>
-          {/* Marked */}
           <View style={[styles.kpiBox, styles.kpiBoxMarked]}>
-            <Text style={[styles.kpiNumber, styles.kpiTextMarked]}>12</Text>
-            <Text style={[styles.kpiLabel, styles.kpiTextMarked]}>Marked</Text>
+            <Text style={[styles.kpiNumber, styles.kpiTextMarked]}>
+              {requests.filter((r) => r.status === 'APPROVED').length}
+            </Text>
+            <Text style={[styles.kpiLabel, styles.kpiTextMarked]}>Approved</Text>
           </View>
 
-          {/* Locked */}
           <View style={[styles.kpiBox, styles.kpiBoxLocked]}>
-            <Text style={[styles.kpiNumber, styles.kpiTextLocked]}>2</Text>
-            <Text style={[styles.kpiLabel, styles.kpiTextLocked]}>Locked</Text>
+            <Text style={[styles.kpiNumber, styles.kpiTextLocked]}>
+              {monitorAlerts.filter((a) => a.status === 'OPEN').length}
+            </Text>
+            <Text style={[styles.kpiLabel, styles.kpiTextLocked]}>Empty Alerts</Text>
           </View>
 
-          {/* Pending */}
           <View style={[styles.kpiBox, styles.kpiBoxPending]}>
-            <Text style={[styles.kpiNumber, styles.kpiTextPending]}>3</Text>
+            <Text style={[styles.kpiNumber, styles.kpiTextPending]}>
+              {requests.filter((r) => r.status === 'PENDING').length}
+            </Text>
             <Text style={[styles.kpiLabel, styles.kpiTextPending]}>Pending</Text>
           </View>
         </View>
 
+        {/* Sub-Switcher: Monitor Photo Alerts vs Override Requests */}
+        <View style={styles.subTabRow}>
+          <TouchableOpacity
+            style={[styles.subTabBtn, overviewSection === 'ALERTS' && styles.subTabBtnActive]}
+            onPress={() => setOverviewSection('ALERTS')}
+          >
+            <Text style={[styles.subTabText, overviewSection === 'ALERTS' && styles.subTabTextActive]}>
+              Monitor Alerts ({monitorAlerts.length})
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.subTabBtn, overviewSection === 'OVERRIDES' && styles.subTabBtnActive]}
+            onPress={() => setOverviewSection('OVERRIDES')}
+          >
+            <Text style={[styles.subTabText, overviewSection === 'OVERRIDES' && styles.subTabTextActive]}>
+              Override Requests ({requests.length})
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {overviewSection === 'ALERTS' ? (
+          <>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Classroom Monitor Alerts</Text>
+              <Text style={styles.sectionSub}>
+                Live empty-classroom photos reported directly to HOD &amp; Admins
+              </Text>
+            </View>
+
+            {loading ? (
+              <ActivityIndicator size="large" color="#0a4d36" style={{ marginVertical: 20 }} />
+            ) : monitorAlerts.length === 0 ? (
+              <Text style={styles.emptyNoticeText}>No empty classroom alerts reported.</Text>
+            ) : (
+              monitorAlerts.map((item) => (
+                <View key={item.id} style={styles.requestCard}>
+                  <View style={styles.requestCardHeader}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.teacherName}>
+                        Room {item.roomNumber} · {item.courseCode}
+                      </Text>
+                      <Text style={styles.slotDetailText}>
+                        Teacher: {item.teacherName} · {item.startTime}–{item.endTime}
+                      </Text>
+                      <Text style={styles.slotDetailText}>
+                        Reported by: {item.monitorName} · {new Date(item.reportedAt).toLocaleString()}
+                      </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.decisionBadge,
+                        item.status === 'RESOLVED'
+                          ? styles.badgeApproved
+                          : item.status === 'ACKNOWLEDGED'
+                          ? { backgroundColor: '#fef3c7' }
+                          : styles.badgeRejected,
+                      ]}
+                    >
+                      <Text style={styles.decisionBadgeText}>{item.status}</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.reasonBox}>
+                    <Ionicons name="camera-outline" size={14} color="#64748b" style={{ marginRight: 6, marginTop: 2 }} />
+                    <Text style={styles.reasonText}>{item.remarks}</Text>
+                  </View>
+
+                  <View style={styles.actionsRow}>
+                    <TouchableOpacity
+                      style={styles.photoPreviewBtn}
+                      onPress={() => handleViewAlertPhoto(item)}
+                      activeOpacity={0.85}
+                    >
+                      <Ionicons name="image-outline" size={16} color="#0a4d36" style={{ marginRight: 6 }} />
+                      <Text style={styles.photoPreviewBtnText}>View Photo</Text>
+                    </TouchableOpacity>
+
+                    {item.status === 'OPEN' && (
+                      <TouchableOpacity
+                        style={styles.approveBtn}
+                        onPress={() => handleReviewAlert(item.id, 'ACKNOWLEDGED')}
+                        disabled={actionLoadingId === item.id}
+                      >
+                        <Text style={styles.approveBtnText}>Acknowledge</Text>
+                      </TouchableOpacity>
+                    )}
+
+                    {item.status !== 'RESOLVED' && (
+                      <TouchableOpacity
+                        style={[styles.approveBtn, { backgroundColor: '#047857' }]}
+                        onPress={() => handleReviewAlert(item.id, 'RESOLVED')}
+                        disabled={actionLoadingId === item.id}
+                      >
+                        <Text style={styles.approveBtnText}>Resolve</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                </View>
+              ))
+            )}
+          </>
+        ) : (
+          <>
         {/* Override Requests Section */}
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Override requests</Text>
@@ -219,6 +387,8 @@ export const HodOverviewScreen = ({ onBack, onTabChange, activeTab = 'requests' 
             </View>
           ))
         )}
+          </>
+        )}
 
         {/* Dynamic Override Summary Card */}
         <View style={styles.punctualityCard}>
@@ -254,6 +424,26 @@ export const HodOverviewScreen = ({ onBack, onTabChange, activeTab = 'requests' 
       </ScrollView>
 
       <PortalBottomNav variant="hod" activeTab={activeTab} onTabChange={onTabChange} />
+
+      <Modal
+        visible={!!photoModalUri}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPhotoModalUri(null)}
+      >
+        <View style={styles.photoOverlay}>
+          <View style={styles.photoBox}>
+            <TouchableOpacity style={styles.photoCloseBtn} onPress={() => setPhotoModalUri(null)}>
+              <Ionicons name="close-circle" size={28} color="#0f172a" />
+            </TouchableOpacity>
+            {loadingPhoto || photoModalUri === 'LOADING' ? (
+              <ActivityIndicator size="large" color="#0a4d36" style={{ marginVertical: 40 }} />
+            ) : (
+              <Image source={{ uri: photoModalUri }} style={styles.fullPhotoImg} resizeMode="contain" />
+            )}
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -534,4 +724,54 @@ const styles = StyleSheet.create({
     color: '#0a4d36',
     fontWeight: '700',
   },
+  subTabRow: {
+    flexDirection: 'row',
+    backgroundColor: '#e2e8f0',
+    borderRadius: 12,
+    padding: 4,
+    marginBottom: 14,
+  },
+  subTabBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    alignItems: 'center',
+    borderRadius: 9,
+  },
+  subTabBtnActive: { backgroundColor: '#0a4d36' },
+  subTabText: { fontSize: 12, fontWeight: '700', color: '#475569' },
+  subTabTextActive: { color: '#ffffff' },
+  emptyNoticeText: {
+    textAlign: 'center',
+    color: '#64748b',
+    fontSize: 13,
+    paddingVertical: 20,
+  },
+  photoPreviewBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#e6f7ef',
+    borderWidth: 1,
+    borderColor: '#86efac',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  photoPreviewBtnText: { color: '#0a4d36', fontSize: 12, fontWeight: '700' },
+  photoOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15,23,42,0.75)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 18,
+  },
+  photoBox: {
+    width: '100%',
+    maxWidth: 460,
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    padding: 14,
+  },
+  photoCloseBtn: { alignSelf: 'flex-end', marginBottom: 6 },
+  fullPhotoImg: { width: '100%', height: 340, borderRadius: 10, backgroundColor: '#f1f5f9' },
 });

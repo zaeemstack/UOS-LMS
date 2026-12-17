@@ -137,3 +137,12 @@ export function broadcastTimetableUpdated(meta = {}) {
     });
   }
 }
+
+export function broadcastMonitoringAlert(alertPayload = {}) {
+  if (ioInstance) {
+    ioInstance.emit('MONITORING_ALERT_CREATED', {
+      ...alertPayload,
+      timestamp: new Date().toISOString(),
+    });
+  }
+}

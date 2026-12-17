@@ -15,10 +15,12 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import api from '../api/client';
+import api, { showNotice } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import { PortalBottomNav } from '../components/PortalBottomNav';
 
 export const HodFacultyScreen = ({ onBack, onTabChange, activeTab = 'faculty' }) => {
+  const { user } = useAuth();
   const [teachers, setTeachers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -28,6 +30,15 @@ export const HodFacultyScreen = ({ onBack, onTabChange, activeTab = 'faculty' })
   const [selectedTeacher, setSelectedTeacher] = useState(null);
   const [teacherHistory, setTeacherHistory] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
+
+  // Admin Create Monitor / Account Modal State
+  const [createModalVisible, setCreateModalVisible] = useState(false);
+  const [newRole, setNewRole] = useState('MONITOR');
+  const [newName, setNewName] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [newEmpId, setNewEmpId] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [creatingUser, setCreatingUser] = useState(false);
 
   const fetchTeachers = async () => {
     try {
@@ -71,6 +82,39 @@ export const HodFacultyScreen = ({ onBack, onTabChange, activeTab = 'faculty' })
       setTeacherHistory([]);
     } finally {
       setLoadingHistory(false);
+    }
+  };
+
+  const handleCreateAccount = async () => {
+    if (!newName.trim() || !newEmail.trim() || !newEmpId.trim() || newPassword.length < 6) {
+      showNotice('Fields Required', 'Enter Full Name, Email, ID, and Password (min 6 characters).');
+      return;
+    }
+    setCreatingUser(true);
+    try {
+      const res = await api.post('/admin/users', {
+        fullName: newName.trim(),
+        email: newEmail.trim(),
+        employeeOrRollId: newEmpId.trim(),
+        role: newRole,
+        password: newPassword,
+      });
+      if (res.data?.success) {
+        showNotice(
+          'Account Created',
+          `${newRole} account created for ${newName.trim()}.\nLogin Email: ${newEmail.trim()}`
+        );
+        setCreateModalVisible(false);
+        setNewName('');
+        setNewEmail('');
+        setNewEmpId('');
+        setNewPassword('');
+        fetchTeachers();
+      }
+    } catch (err) {
+      showNotice('Failed', err.response?.data?.message || err.message || 'Could not create user.');
+    } finally {
+      setCreatingUser(false);
     }
   };
 
@@ -157,27 +201,46 @@ export const HodFacultyScreen = ({ onBack, onTabChange, activeTab = 'faculty' })
       {/* Main List Body */}
       <View style={styles.body}>
         <View style={styles.listHeaderRow}>
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={styles.listTitle}>Faculty Members ({filteredTeachers.length})</Text>
-            <Text style={styles.listSubText}>Department of Physics &amp; CS</Text>
+            <Text style={styles.listSubText}>Tap a member to inspect dossier</Text>
           </View>
-          <TouchableOpacity
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              backgroundColor: '#e6f7ef',
-              borderWidth: 1,
-              borderColor: '#86efac',
-              paddingHorizontal: 10,
-              paddingVertical: 6,
-              borderRadius: 10,
-            }}
-            onPress={() => onTabChange && onTabChange('students')}
-            activeOpacity={0.85}
-          >
-            <Ionicons name="person-add-outline" size={14} color="#0a4d36" style={{ marginRight: 5 }} />
-            <Text style={{ fontSize: 12, fontWeight: '700', color: '#0a4d36' }}>Add Students</Text>
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            {user?.role === 'ADMIN' && (
+              <TouchableOpacity
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: '#0a4d36',
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: 10,
+                }}
+                onPress={() => setCreateModalVisible(true)}
+                activeOpacity={0.85}
+              >
+                <Ionicons name="eye-outline" size={14} color="#ffffff" style={{ marginRight: 5 }} />
+                <Text style={{ fontSize: 12, fontWeight: '700', color: '#ffffff' }}>+ Monitor</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                backgroundColor: '#e6f7ef',
+                borderWidth: 1,
+                borderColor: '#86efac',
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                borderRadius: 10,
+              }}
+              onPress={() => onTabChange && onTabChange('students')}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="person-add-outline" size={14} color="#0a4d36" style={{ marginRight: 5 }} />
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#0a4d36' }}>Students</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         {loading ? (
@@ -210,6 +273,96 @@ export const HodFacultyScreen = ({ onBack, onTabChange, activeTab = 'faculty' })
       </View>
 
       <PortalBottomNav variant="hod" activeTab={activeTab} onTabChange={onTabChange} />
+
+      {/* Admin Create Monitor / Faculty Account Modal */}
+      <Modal
+        visible={createModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setCreateModalVisible(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.6)', justifyContent: 'center', padding: 18 }}>
+          <View style={{ backgroundColor: '#ffffff', borderRadius: 18, padding: 18 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <Text style={{ fontSize: 17, fontWeight: '800', color: '#0f172a' }}>Create Monitor / Account</Text>
+              <TouchableOpacity onPress={() => setCreateModalVisible(false)}>
+                <Ionicons name="close-circle" size={24} color="#94a3b8" />
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ flexDirection: 'row', gap: 6, marginBottom: 12 }}>
+              {['MONITOR', 'TEACHER', 'HOD'].map((r) => (
+                <TouchableOpacity
+                  key={r}
+                  style={{
+                    flex: 1,
+                    paddingVertical: 8,
+                    borderRadius: 8,
+                    alignItems: 'center',
+                    backgroundColor: newRole === r ? '#0a4d36' : '#f1f5f9',
+                  }}
+                  onPress={() => setNewRole(r)}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: newRole === r ? '#ffffff' : '#475569' }}>
+                    {r}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <TextInput
+              style={styles.modalFieldInput}
+              placeholder="Full Name"
+              placeholderTextColor="#94a3b8"
+              value={newName}
+              onChangeText={setNewName}
+            />
+            <TextInput
+              style={styles.modalFieldInput}
+              placeholder="Official Email (e.g. monitor1@uosahiwal.edu.pk)"
+              placeholderTextColor="#94a3b8"
+              autoCapitalize="none"
+              value={newEmail}
+              onChangeText={setNewEmail}
+            />
+            <TextInput
+              style={styles.modalFieldInput}
+              placeholder="Employee / Monitor ID (e.g. MON-001)"
+              placeholderTextColor="#94a3b8"
+              value={newEmpId}
+              onChangeText={setNewEmpId}
+            />
+            <TextInput
+              style={styles.modalFieldInput}
+              placeholder="Password (min 6 chars)"
+              placeholderTextColor="#94a3b8"
+              secureTextEntry
+              value={newPassword}
+              onChangeText={setNewPassword}
+            />
+
+            <TouchableOpacity
+              style={{
+                backgroundColor: '#0a4d36',
+                borderRadius: 12,
+                paddingVertical: 13,
+                alignItems: 'center',
+                marginTop: 6,
+              }}
+              onPress={handleCreateAccount}
+              disabled={creatingUser}
+            >
+              {creatingUser ? (
+                <ActivityIndicator color="#ffffff" />
+              ) : (
+                <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 14 }}>
+                  Create {newRole} Credentials
+                </Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
       {/* Individual Teacher Submitted Attendance Modal Dossier */}
       <Modal
@@ -731,5 +884,16 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#0a4d36',
     fontWeight: '600',
+  },
+  modalFieldInput: {
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13,
+    color: '#0f172a',
+    marginBottom: 10,
   },
 });

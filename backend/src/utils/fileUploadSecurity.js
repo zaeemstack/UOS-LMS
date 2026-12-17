@@ -110,3 +110,52 @@ export function safeUnlink(filePath) {
     if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
   } catch (_) {}
 }
+
+export const ALLOWED_IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif']);
+
+export function imageUploadFilter(_req, file, cb) {
+  const safeName = path.basename(file.originalname || '');
+  const ext = safeName.includes('.') ? safeName.split('.').pop().toLowerCase() : '';
+  const mime = (file.mimetype || '').toLowerCase();
+
+  if (ALLOWED_IMAGE_EXTS.has(ext) || (!ext && mime.startsWith('image/'))) {
+    cb(null, true);
+  } else {
+    const err = new Error('Rejected unsupported image upload. Only JPG, PNG, WEBP, or HEIC photos are permitted.');
+    err.status = 400;
+    cb(err);
+  }
+}
+
+export function validateUploadedImageSignature(filePath) {
+  if (!filePath || !fs.existsSync(filePath)) {
+    throw new Error('Uploaded photo file not found.');
+  }
+  const stat = fs.statSync(filePath);
+  if (stat.size === 0) {
+    throw new Error('Uploaded photo file is empty.');
+  }
+
+  const fd = fs.openSync(filePath, 'r');
+  const head = Buffer.alloc(Math.min(16, stat.size));
+  try {
+    fs.readSync(fd, head, 0, head.length, 0);
+  } finally {
+    fs.closeSync(fd);
+  }
+
+  const hex2 = head.subarray(0, 2).toString('hex');
+  const hex4 = head.subarray(0, 4).toString('hex');
+  if (hex2 === '4d5a' || hex4 === '7f454c46' || head.subarray(0, 2).toString('latin1') === '#!') {
+    throw new Error('Security violation: Executable files are forbidden.');
+  }
+
+  const isJpeg = head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
+  const isPng = hex4 === '89504e47';
+  const isWebp = head.subarray(0, 4).toString('latin1') === 'RIFF' && head.subarray(8, 12).toString('latin1') === 'WEBP';
+  const isHeic = head.subarray(4, 8).toString('latin1') === 'ftyp';
+
+  if (!isJpeg && !isPng && !isWebp && !isHeic) {
+    throw new Error('Invalid photo signature: Uploaded file is not a valid JPEG, PNG, WEBP, or HEIC image.');
+  }
+}

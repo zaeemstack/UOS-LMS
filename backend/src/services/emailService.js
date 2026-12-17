@@ -110,6 +110,34 @@ class EmailService {
   }
 
   /**
+   * Notify HOD and Admins when a Classroom Monitor reports an empty class / missing teacher
+   */
+  async notifyEmptyClassroomAlert({ recipients = [], monitorName, teacherName, courseCode, courseTitle, sectionName, roomNumber, timeSlot, remarks }) {
+    if (!recipients || recipients.length === 0) return { success: false, skipped: true };
+    const subject = `[Monitor Alert] Empty Classroom: ${courseCode} (${roomNumber}) — ${teacherName}`;
+    const html = `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #fecaca; border-radius: 8px;">
+        <h2 style="color: #b91c1c;">Classroom Monitoring Alert — Empty Room / Teacher Absent</h2>
+        <p>A classroom monitor has submitted an inspection alert with photographic evidence:</p>
+        <table style="width: 100%; border-collapse: collapse; margin: 12px 0;">
+          <tr><td style="padding: 6px; color: #64748b;"><strong>Room:</strong></td><td style="padding: 6px;">${roomNumber}</td></tr>
+          <tr><td style="padding: 6px; color: #64748b;"><strong>Time Slot:</strong></td><td style="padding: 6px;">${timeSlot}</td></tr>
+          <tr><td style="padding: 6px; color: #64748b;"><strong>Course:</strong></td><td style="padding: 6px;">${courseCode} — ${courseTitle} (${sectionName})</td></tr>
+          <tr><td style="padding: 6px; color: #64748b;"><strong>Assigned Teacher:</strong></td><td style="padding: 6px;">${teacherName}</td></tr>
+          <tr><td style="padding: 6px; color: #64748b;"><strong>Reported By:</strong></td><td style="padding: 6px;">${monitorName}</td></tr>
+          <tr><td style="padding: 6px; color: #64748b;"><strong>Remarks:</strong></td><td style="padding: 6px;">${remarks || 'Classroom empty / teacher not present'}</td></tr>
+        </table>
+        <p>Please open the HOD/Admin Monitoring Alerts panel in UOS Attendance to view the attached photo and take action.</p>
+      </div>
+    `;
+    return this.sendMail({
+      to: recipients.join(', '),
+      subject,
+      html,
+    });
+  }
+
+  /**
    * Internal send method with development mock fallback
    */
   async sendMail({ to, subject, html }) {

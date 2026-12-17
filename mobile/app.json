@@ -30,14 +30,22 @@
       "permissions": [
         "USE_BIOMETRIC",
         "USE_FINGERPRINT",
+        "CAMERA",
         "ACCESS_NETWORK_STATE",
         "ACCESS_WIFI_STATE"
       ],
       "blockedPermissions": [
-        "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO"
       ]
     },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Allow UOS Attendance Monitor to capture classroom photos when reporting empty classes."
+        }
+      ]
+    ],
     "web": {
       "favicon": "./assets/favicon.png"
     }

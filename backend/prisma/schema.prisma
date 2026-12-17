@@ -13,7 +13,7 @@ model User {
   passwordHash     String
   fullName         String
   employeeOrRollId String       @unique
-  role             String       @default("TEACHER") // "ADMIN", "HOD", "TEACHER", "STUDENT"
+  role             String       @default("TEACHER") // "ADMIN", "HOD", "TEACHER", "STUDENT", "MONITOR"
   departmentId     String?
   department       Department?  @relation(fields: [departmentId], references: [id])
   isActive         Boolean      @default(true)
@@ -31,6 +31,8 @@ model User {
   studentAttendances StudentAttendance[]
   teacherRequests    OverrideRequest[]   @relation("TeacherOverrideRequests")
   approvedRequests   OverrideRequest[]   @relation("HodOverrideApprovals")
+  submittedInspections ClassroomInspectionReport[] @relation("MonitorReports")
+  reviewedInspections  ClassroomInspectionReport[] @relation("InspectorReviewer")
 
   @@index([role])
   @@index([departmentId])
@@ -44,6 +46,7 @@ model Department {
   courses          Course[]
   sections         Section[]
   overrideRequests OverrideRequest[]
+  inspections      ClassroomInspectionReport[]
   createdAt        DateTime          @default(now())
 }
 
@@ -112,6 +115,7 @@ model TimetableSlot {
 
   sessions         AttendanceSession[]
   overrideRequests OverrideRequest[]
+  inspections      ClassroomInspectionReport[]
   timetableVersion String              @default("v1.0")
   isActive         Boolean             @default(true)
   createdAt        DateTime            @default(now())
@@ -238,5 +242,30 @@ model AdminAuditLog {
   @@index([actorId])
   @@index([action])
   @@index([timestamp])
+}
+
+model ClassroomInspectionReport {
+  id              String        @id @default(uuid())
+  timetableSlotId String
+  timetableSlot   TimetableSlot @relation(fields: [timetableSlotId], references: [id], onDelete: Cascade)
+  monitorId       String
+  monitor         User          @relation("MonitorReports", fields: [monitorId], references: [id])
+  departmentId    String
+  department      Department    @relation(fields: [departmentId], references: [id])
+  issueType       String        @default("CLASS_EMPTY_NO_TEACHER")
+  remarks         String?
+  photoPath       String
+  photoMimeType   String        @default("image/jpeg")
+  status          String        @default("OPEN") // "OPEN", "ACKNOWLEDGED", "RESOLVED"
+  reviewedById    String?
+  reviewedBy      User?         @relation("InspectorReviewer", fields: [reviewedById], references: [id])
+  reviewedAt      DateTime?
+  reviewNotes     String?
+  reportedAt      DateTime      @default(now())
+
+  @@index([departmentId])
+  @@index([monitorId])
+  @@index([status])
+  @@index([reportedAt])
 }
 

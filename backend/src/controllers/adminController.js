@@ -1073,7 +1073,7 @@ export const createUser = async (req, res) => {
       });
     }
 
-    const ALLOWED_ROLES = new Set(['TEACHER', 'HOD', 'ADMIN', 'STUDENT']);
+    const ALLOWED_ROLES = new Set(['TEACHER', 'HOD', 'ADMIN', 'STUDENT', 'MONITOR']);
     const requestedRole = String(role || 'TEACHER').toUpperCase().trim();
     if (!ALLOWED_ROLES.has(requestedRole)) {
       return res.status(400).json({ success: false, message: 'Invalid role specified.' });

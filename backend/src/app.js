@@ -13,6 +13,7 @@ import attendanceRoutes from './routes/attendanceRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
 import networkRoutes from './routes/networkRoutes.js';
 import reportRoutes from './routes/reportRoutes.js';
+import monitoringRoutes from './routes/monitoringRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -120,6 +121,7 @@ app.use('/api/timetable', timetableRoutes);
 app.use('/api/attendance', attendanceRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/reports', reportRoutes);
+app.use('/api/monitoring', monitoringRoutes);
 
 // Minimal Root Status Endpoint (no internal endpoint enumeration in production)
 app.get('/', (_req, res) => {
