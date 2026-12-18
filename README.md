@@ -13,7 +13,7 @@ Official faculty attendance, timetable management, and academic analytics platfo
 
 The **UOS Attendance Portal** streamlines classroom attendance marking, departmental timetable updates, student roster enrollment, and semester attendance reporting across **Android, iOS, and Web**:
 
-- **Campus Perimeter & Biometric Verification:** Attendance submissions require an active authorized campus network connection and on-device biometric confirmation (Fingerprint / Face ID).
+- **Biometric & Credential Verification:** Attendance submissions require on-device biometric confirmation (Fingerprint / Face ID) and faculty credential verification over any active internet connection.
 - **Automated Timetable Windowing & Override Workflow:** Scheduled classes automatically open during active class windows and lock after the cutoff, with formal late-override approval by the Head of Department (HOD).
 - **Non-Destructive Timetable Versioning:** Uploading a revised timetable (`.csv`, `.pdf`, `.doc`, `.docx`) activates new class slots across all faculty accounts while archiving earlier timetable versions and preserving all historical attendance logs.
 - **Unified Search & Attendance Percentage Calculator:** Instantly search any student or faculty member by name, roll number, or employee ID to view Present, Absent, Late, Total, subject breakdowns, and simulate attendance percentages against the 75% rule.
@@ -25,7 +25,6 @@ The **UOS Attendance Portal** streamlines classroom attendance marking, departme
 ### Teacher / Lecturer Portal
 1. **Authenticated Sign-In (`LoginScreen.js`)**
    - Institutional Employee ID / Email and password authentication backed by server-verified JWT sessions.
-   - Real-time campus network status badge.
 2. **Weekly Schedule Dashboard (`TeacherDashboardScreen.js`)**
    - Monday–Friday timetable view displaying `Open now`, `Upcoming`, `Locked`, and `Completed` class cards.
 3. **Class Attendance Register (`MarkAttendanceScreen.js`)**
@@ -91,7 +90,7 @@ The **UOS Attendance Portal** streamlines classroom attendance marking, departme
 │   ├── src/
 │   │   ├── config/db.js                         # Prisma client instance
 │   │   ├── controllers/                         # Auth, attendance, timetable, admin, and report controllers
-│   │   ├── middlewares/                         # JWT auth, role guards, IP perimeter check, input sanitization
+│   │   ├── middlewares/                         # JWT auth, role guards, network inspector, input sanitization
 │   │   ├── routes/                              # REST API routes
 │   │   ├── services/                            # Lock engine, CSV/PDF/Word timetable & student importers, WebSocket
 │   │   ├── utils/                               # Security helpers, file signature validation, audit logger, IP utils
@@ -147,7 +146,7 @@ The **UOS Attendance Portal** streamlines classroom attendance marking, departme
 
 - **Application ID:** `pk.edu.uosahiwal.attendance`
 - **Version:** `1.0.0` (`versionCode: 1`)
-- **Declared Permissions:** `USE_BIOMETRIC`, `USE_FINGERPRINT`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE` (`CAMERA` and `RECORD_AUDIO` explicitly blocked)
+- **Declared Permissions:** `USE_BIOMETRIC`, `USE_FINGERPRINT`, `CAMERA`, `ACCESS_NETWORK_STATE` (`RECORD_AUDIO` explicitly blocked)
 - **Adaptive & Store Branding:** Full University of Sahiwal icon set (launcher, foreground, background, monochrome, splash, favicon, and Play Store assets).
 
 ---

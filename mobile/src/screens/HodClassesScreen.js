@@ -30,7 +30,7 @@ export const HodClassesScreen = ({
   activeTab = 'hod_classes',
   onTabChange,
 }) => {
-  const { user, logout, isCampusNetwork, checkCampusStatus } = useAuth();
+  const { user, logout } = useAuth();
   const [hodSlots, setHodSlots] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -56,10 +56,7 @@ export const HodClassesScreen = ({
 
   const fetchHodSlots = async () => {
     try {
-      const [slotsRes] = await Promise.all([
-        api.get('/timetable/slots?day=ALL'),
-        checkCampusStatus(),
-      ]);
+      const slotsRes = await api.get('/timetable/slots?day=ALL');
 
       if (slotsRes.data?.success) {
         const allSlots = slotsRes.data.slots || [];
@@ -199,21 +196,6 @@ export const HodClassesScreen = ({
           >
             <Text style={styles.avatarText}>{getInitials(user?.fullName || 'Dr. Asif')}</Text>
           </TouchableOpacity>
-        </View>
-
-        {/* Network Pill */}
-        <View style={styles.wifiPill}>
-          <View
-            style={[
-              styles.wifiDot,
-              { backgroundColor: isCampusNetwork ? '#10b981' : '#f59e0b' },
-            ]}
-          />
-          <Text style={styles.wifiPillText}>
-            {isCampusNetwork
-              ? 'Campus Wi-Fi verified · Attendance unlocked'
-              : '⚠️ Mobile data · Attendance locked'}
-          </Text>
         </View>
 
         {/* Monday to Friday Calendar Bar */}

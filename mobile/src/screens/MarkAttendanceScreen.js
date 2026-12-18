@@ -22,7 +22,7 @@ import api, { uploadMultipart, appendFileToFormData, showNotice } from '../api/c
 import { useAuth } from '../context/AuthContext';
 
 export const MarkAttendanceScreen = ({ slotId, onBack }) => {
-  const { user, isCampusNetwork, checkCampusStatus } = useAuth();
+  const { user } = useAuth();
   const [slot, setSlot] = useState(null);
   const [students, setStudents] = useState([]);
   const [rosterError, setRosterError] = useState('');
@@ -54,10 +54,7 @@ export const MarkAttendanceScreen = ({ slotId, onBack }) => {
     try {
       setLoading(true);
       setRosterError('');
-      const [res] = await Promise.all([
-        api.get(`/timetable/slot/${slotId}/roster`),
-        checkCampusStatus(),
-      ]);
+      const res = await api.get(`/timetable/slot/${slotId}/roster`);
 
       if (res.data?.success) {
         setSlot(res.data.slot);
@@ -115,16 +112,6 @@ export const MarkAttendanceScreen = ({ slotId, onBack }) => {
   }, [students, searchQuery]);
 
   const handleStartSubmit = async () => {
-    // Re-verify network status
-    const allowed = await checkCampusStatus();
-    if (!allowed && !isCampusNetwork) {
-      Alert.alert(
-        'Campus Wi-Fi Required',
-        'Attendance submission is strictly permitted only when connected to authorized University Wi-Fi. Please connect to campus network and try again.'
-      );
-      return;
-    }
-
     setTeacherPassword('');
     setShowBioModal(true);
   };
@@ -539,11 +526,11 @@ export const MarkAttendanceScreen = ({ slotId, onBack }) => {
               Please verify your identity to submit the attendance register for {courseCode}.
             </Text>
 
-            {/* Network Verification Badge */}
+            {/* Security Verification Badge */}
             <View style={styles.networkCheckBadge}>
               <Ionicons name="shield-checkmark" size={18} color="#059669" style={{ marginRight: 6 }} />
               <Text style={styles.networkCheckText}>
-                Campus Wi-Fi Verified · IP Range Authorized
+                Biometric &amp; Account Verification Ready
               </Text>
             </View>
 

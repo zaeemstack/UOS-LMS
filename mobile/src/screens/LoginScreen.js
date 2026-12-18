@@ -20,7 +20,7 @@ import { useAuth } from '../context/AuthContext';
 const { width } = Dimensions.get('window');
 
 export const LoginScreen = () => {
-  const { login, isCampusNetwork, serverUrl, updateServerUrl } = useAuth();
+  const { login, serverUrl, updateServerUrl } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -114,31 +114,6 @@ export const LoginScreen = () => {
 
         {/* White Rounded Card Form Sheet */}
         <View style={styles.bottomCard}>
-          {/* Campus Wi-Fi Status Pill */}
-          <View
-            style={[
-              styles.wifiPill,
-              isCampusNetwork ? styles.wifiPillGood : styles.wifiPillWarn,
-            ]}
-          >
-            <Ionicons
-              name={isCampusNetwork ? 'wifi' : 'wifi-outline'}
-              size={15}
-              color={isCampusNetwork ? '#0a4d36' : '#b45309'}
-              style={{ marginRight: 6 }}
-            />
-            <Text
-              style={[
-                styles.wifiPillText,
-                isCampusNetwork ? styles.wifiTextGood : styles.wifiTextWarn,
-              ]}
-            >
-              {isCampusNetwork
-                ? 'Campus Wi-Fi connected'
-                : 'Campus Wi-Fi required to mark attendance'}
-            </Text>
-          </View>
-
           {/* Welcome Text */}
           <Text style={styles.welcomeTitle}>Welcome back</Text>
           <Text style={styles.welcomeSubtitle}>
@@ -196,7 +171,7 @@ export const LoginScreen = () => {
 
           {/* Security Assurance Footer */}
           <Text style={styles.securityFooterText}>
-            Secured by biometrics, campus IP check &amp; audit log
+            Secured by biometrics &amp; institutional audit log
           </Text>
 
           {(!process.env.EXPO_PUBLIC_API_URL || (typeof __DEV__ !== 'undefined' && __DEV__)) && (

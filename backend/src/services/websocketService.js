@@ -1,5 +1,5 @@
 import { Server } from 'socket.io';
-import { isIpInCampusSubnet, getClientIp } from '../utils/ipUtils.js';
+import { getClientIp } from '../utils/ipUtils.js';
 
 let ioInstance = null;
 
@@ -43,16 +43,11 @@ export function initWebSocketServer(server) {
     }
     if (clientIp === '::1') clientIp = '127.0.0.1';
 
-    // Check campus network status
-    const isAllowed = isIpInCampusSubnet(clientIp) || process.env.BYPASS_NETWORK_FENCE === 'true';
-
-    // Notify connected client of their campus perimeter status (does not kick them out)
+    // Notify connected client of connection status (all networks allowed)
     socket.emit('CAMPUS_STATUS', {
-      isCampusNetwork: isAllowed,
+      isCampusNetwork: true,
       clientIp,
-      message: isAllowed
-        ? 'Connected to authorized University Campus Wi-Fi'
-        : 'Connected via External Network / Mobile Data. (Campus Wi-Fi required only to mark attendance)',
+      message: 'Connected to UOS Attendance Server',
     });
 
     // Register heartbeat
@@ -83,16 +78,15 @@ export function initWebSocketServer(server) {
       if (client) {
         client.lastPing = Date.now();
         const currentIp = payload?.simulatedIp || client.clientIp;
-        const isCampus = isIpInCampusSubnet(currentIp) || process.env.BYPASS_NETWORK_FENCE === 'true';
 
         socket.emit('CAMPUS_STATUS', {
-          isCampusNetwork: isCampus,
+          isCampusNetwork: true,
           clientIp: currentIp,
         });
 
         socket.emit('HEARTBEAT_PONG', {
           timestamp: Date.now(),
-          campusConnected: isCampus,
+          campusConnected: true,
           clientIp: currentIp,
         });
       }

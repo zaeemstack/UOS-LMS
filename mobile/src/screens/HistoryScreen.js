@@ -122,7 +122,7 @@ export const HistoryScreen = ({ onBack, onTabChange, activeTab = 'history' }) =>
             style={{ marginRight: 6 }}
           />
           <Text style={styles.methodText}>
-            {item.biometricType?.includes('FACE') ? 'Face ID Verified' : 'Thumbprint Verified'} · Certified on Campus Wi-Fi
+            {item.biometricType?.includes('FACE') ? 'Face ID Verified' : 'Thumbprint Verified'} · Certified Submission
           </Text>
         </View>
       </View>

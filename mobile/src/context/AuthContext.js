@@ -1,6 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as Network from 'expo-network';
 import api, { DEFAULT_API_URL, getDetectedApiUrl, setUnauthorizedHandler } from '../api/client';
 
 const AuthContext = createContext(null);
@@ -72,20 +71,9 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const checkCampusStatus = async () => {
-    try {
-      const res = await api.get('/network/status');
-      if (res.data?.success) {
-        const allowed = Boolean(res.data.diagnostics?.isAllowed);
-        setIsCampusNetwork(allowed);
-        setNetworkDetails(res.data.diagnostics);
-        return allowed;
-      }
-    } catch (err) {
-      setIsCampusNetwork(false);
-      return false;
-    }
-    setIsCampusNetwork(false);
-    return false;
+    setIsCampusNetwork(true);
+    setNetworkDetails({ isAllowed: true, isPerimeterEnforced: false });
+    return true;
   };
 
   const login = async (emailOrUsername, password) => {

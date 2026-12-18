@@ -131,7 +131,7 @@ export const ProfileModal = ({ visible, onClose, user, onSignOut }) => {
                 </View>
                 <View style={{ flex: 1, marginLeft: 10 }}>
                   <Text style={styles.infoLabel}>SECURITY CLEARANCE</Text>
-                  <Text style={styles.infoValue}>Biometrics &amp; Wi-Fi Authorized</Text>
+                  <Text style={styles.infoValue}>Biometric &amp; Account Authorized</Text>
                 </View>
               </View>
             </View>

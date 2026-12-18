@@ -36,7 +36,7 @@ export const TeacherDashboardScreen = ({
   onTabChange,
   onRequestOverrideDirect,
 }) => {
-  const { user, logout, isCampusNetwork, checkCampusStatus } = useAuth();
+  const { user, logout } = useAuth();
   const [allTeacherSlots, setAllTeacherSlots] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -63,10 +63,7 @@ export const TeacherDashboardScreen = ({
   // Fetch slots for this teacher from backend
   const fetchSlots = async () => {
     try {
-      const [slotsRes] = await Promise.all([
-        api.get('/timetable/slots?day=ALL'),
-        checkCampusStatus(),
-      ]);
+      const slotsRes = await api.get('/timetable/slots?day=ALL');
 
       if (slotsRes.data?.success) {
         let slots = slotsRes.data.slots || [];
@@ -360,21 +357,6 @@ export const TeacherDashboardScreen = ({
               {getInitials(user?.fullName || 'Teacher')}
             </Text>
           </TouchableOpacity>
-        </View>
-
-        {/* Uni Wi-Fi Status Pill */}
-        <View style={styles.wifiPill}>
-          <View
-            style={[
-              styles.wifiDot,
-              { backgroundColor: isCampusNetwork ? '#10b981' : '#f59e0b' },
-            ]}
-          />
-          <Text style={styles.wifiPillText}>
-            {isCampusNetwork
-              ? 'Uni Wi-Fi connected · Attendance enabled'
-              : '⚠️ Mobile data · Attendance locked'}
-          </Text>
         </View>
 
         {/* Calendar / Day of the Week Selector Bar (Monday to Friday) */}

@@ -7,7 +7,6 @@ import {
   importStudentsForClass,
 } from '../controllers/attendanceController.js';
 import { requireAuth, requireRole } from '../middlewares/authMiddleware.js';
-import { ipFenceMiddleware } from '../middlewares/ipFenceMiddleware.js';
 import { uploadFileFilter } from '../utils/fileUploadSecurity.js';
 import multer from 'multer';
 import fs from 'fs';
@@ -28,8 +27,8 @@ const router = Router();
 // Attendance operations are strictly barred from MONITOR / STUDENT accounts
 router.use(requireAuth, requireRole('TEACHER', 'HOD', 'ADMIN'));
 
-// Strict Security: Attendance submission can ONLY be executed when connected to University Wi-Fi!
-router.post('/submit', ipFenceMiddleware({ logViolations: true }), submitDualAttendance);
+// Attendance can be submitted from any network with valid JWT, biometric & password verification
+router.post('/submit', submitDualAttendance);
 router.get('/history', getTeacherAttendanceHistory);
 router.post('/request-override', createOverrideRequest);
 router.get('/override-requests', getTeacherOverrideRequests);

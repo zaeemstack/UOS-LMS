@@ -160,15 +160,11 @@ export function isIpInRoomSubnet(clientIp, room) {
  * Generates network diagnostic data for the client and admin view.
  */
 export function getNetworkDiagnostics(clientIp) {
-  const isAllowed = isIpInCampusSubnet(clientIp);
-  const configuredSubnets = getConfiguredCampusSubnets();
-  const isBypassed = process.env.BYPASS_NETWORK_FENCE === 'true';
-
   return {
     clientIp,
-    isAllowed: isBypassed || isAllowed,
-    isPerimeterEnforced: !isBypassed,
-    configuredSubnets,
+    isAllowed: true,
+    isPerimeterEnforced: false,
+    configuredSubnets: getConfiguredCampusSubnets(),
     timestamp: new Date().toISOString(),
   };
 }

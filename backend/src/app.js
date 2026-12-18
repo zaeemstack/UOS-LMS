@@ -158,7 +158,7 @@ app.get('/privacy-policy', (_req, res) => {
     <ul>
       <li><strong>Account Information:</strong> Full name, official email address, employee/roll ID, department, and role issued by the university administration.</li>
       <li><strong>Attendance Records:</strong> Class session timestamps, student attendance status (Present, Absent, Late, Excused), and override justification notes.</li>
-      <li><strong>Device &amp; Network Verification Signals:</strong> Local campus Wi-Fi network verification (gateway/subnet check) and client IP address for anti-proxy audit logging.</li>
+      <li><strong>Connection &amp; Security Audit Metadata:</strong> Client request IP address and timestamp recorded solely for anti-proxy attendance audit logs.</li>
       <li><strong>Biometric Verification:</strong> Fingerprint / Face ID prompts are processed strictly on-device by the Android/iOS operating system via standard OS biometric APIs; biometric templates or raw scans are never transmitted to or stored by our servers.</li>
     </ul>
   </div>

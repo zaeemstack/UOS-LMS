@@ -2,7 +2,6 @@ import prisma from '../config/db.js';
 import bcrypt from 'bcryptjs';
 import fs from 'fs';
 import { evaluateSlotStatus, timeStringToMinutes } from '../services/lockEngineService.js';
-import { isIpInCampusSubnet, isIpInRoomSubnet } from '../utils/ipUtils.js';
 import { broadcastAttendanceSubmission } from '../services/websocketService.js';
 import emailService from '../services/emailService.js';
 import { importStudentsUniversal } from '../services/studentImportService.js';
@@ -28,7 +27,7 @@ export const submitDualAttendance = async (req, res) => {
     const attendanceList = Array.isArray(studentAttendances) ? studentAttendances : records;
     const isBioVerified = Boolean(biometricVerified ?? biometricVerification?.verified);
     const resolvedBioType = biometricType || biometricVerification?.method || null;
-    const clientIp = req.clientIp;
+    const clientIp = req.clientIp || req.ip || '0.0.0.0';
 
     if (!slotId || !Array.isArray(attendanceList) || attendanceList.length === 0) {
       return res.status(400).json({
@@ -50,16 +49,6 @@ export const submitDualAttendance = async (req, res) => {
           });
         }
       }
-    }
-
-    // 1. Double check Network Perimeter Gatekeeper
-    if (process.env.BYPASS_NETWORK_FENCE !== 'true' && !isIpInCampusSubnet(clientIp)) {
-      return res.status(403).json({
-        success: false,
-        code: 'CAMPUS_PERIMETER_RESTRICTION',
-        message: 'Security Violation: Attendance can ONLY be marked from inside authorized campus Wi-Fi.',
-        clientIp,
-      });
     }
 
     // 2. Fetch slot and verify ownership
@@ -104,9 +93,8 @@ export const submitDualAttendance = async (req, res) => {
       });
     }
 
-    // 2b. University Campus Network Verified
-    // (Specific classroom router check has been removed as per specification so any University Wi-Fi connection is accepted)
-    console.log(`[Attendance Security] Campus Wi-Fi verified for teacher ${req.user.id} from IP: ${clientIp}`);
+    // 2b. Open network access (Campus Wi-Fi restriction removed)
+    console.log(`[Attendance Security] Submission authorized for teacher ${req.user.id} from IP: ${clientIp}`);
 
     // 3. Evaluate Class Lock Engine
     const now = new Date();

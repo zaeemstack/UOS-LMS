@@ -251,7 +251,7 @@ export const TeacherRecordScreen = ({ onBack, onTabChange, activeTab = 'profile'
                       <View style={styles.biometricStampRow}>
                         <Ionicons name="finger-print" size={13} color="#0a4d36" style={{ marginRight: 4 }} />
                         <Text style={styles.biometricStampText}>
-                          {rec.biometricType?.includes('FACE') ? 'Face ID Certified' : 'Thumbprint Certified'} · Wi-Fi Verified
+                          {rec.biometricType?.includes('FACE') ? 'Face ID Certified' : 'Thumbprint Certified'} · Verified Submission
                         </Text>
                       </View>
                     </View>

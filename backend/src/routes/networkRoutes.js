@@ -204,20 +204,15 @@ router.post('/verify-room', requireAuth, async (req, res) => {
       targetRoom = slot?.room;
     }
 
-    const { isIpInCampusSubnet } = await import('../utils/ipUtils.js');
-    const isCampus = isIpInCampusSubnet(clientIp) || process.env.BYPASS_NETWORK_FENCE === 'true';
-
     res.json({
       success: true,
       clientIp,
       roomNumber: targetRoom?.roomNumber || 'Any',
-      routerName: 'University Campus Wi-Fi',
+      routerName: 'Open Network Access',
       routerIp: clientIp,
-      isCampusNetwork: isCampus,
-      isMatched: isCampus, // As long as connected to University Wi-Fi, it's valid!
-      reason: isCampus
-        ? 'Connected to authorized University Campus Wi-Fi'
-        : 'Device not connected to University Campus Wi-Fi network.',
+      isCampusNetwork: true,
+      isMatched: true,
+      reason: 'Attendance permitted from any active internet connection.',
     });
   } catch (err) {
     console.error('Error verifying network:', err);
