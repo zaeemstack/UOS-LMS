@@ -44,6 +44,13 @@ httpServer.listen(PORT, '0.0.0.0', () => {
   console.log(` Campus Subnets:  `, getConfiguredCampusSubnets().join(', '));
   console.log(` Perimeter Fence:  ${process.env.BYPASS_NETWORK_FENCE === 'true' ? 'DISABLED (Testing)' : 'ACTIVE'}`);
   console.log(` Room Geofencing:  ${process.env.BYPASS_ROOM_ROUTER === 'true' ? 'DISABLED (Testing)' : 'STRICT ENFORCEMENT'}`);
+}).on('error', (err) => {
+  if (err.code === 'EADDRINUSE') {
+    console.error(`[Server Error] Port ${PORT} is already in use. Another backend instance is already running.`);
+  } else {
+    console.error(`[Server Error] Failed to bind port ${PORT}:`, err.message);
+  }
+  process.exit(1);
 });
 
 // 2. HTTPS Server (Port 443 for Mobile Fingerprint & WebAuthn)
@@ -64,6 +71,8 @@ if (sslOptions) {
         fallbackServer.listen(5443, '0.0.0.0', () => {
           console.log(` HTTPS Fallback:   https://${SERVER_DOMAIN}:5443`);
           console.log(`=======================================================`);
+        }).on('error', (fbErr) => {
+          console.warn(`[HTTPS Warning] Fallback port 5443 unavailable (${fbErr.message}). Continuing with HTTP.`);
         });
       } catch (_) { }
     });
