@@ -104,7 +104,8 @@ export const TeacherRecordScreen = ({ onBack, onTabChange, activeTab = 'profile'
     <SafeAreaView style={styles.safeArea}>
       {/* Green Header */}
       <View style={styles.header}>
-        <Text style={styles.headerSub}>Official Faculty Dossier</Text>
+        <Text style={{ fontSize: 15, fontWeight: '800', color: '#fde68a' }}>Department of Physics</Text>
+        <Text style={styles.headerSub}>University of Sahiwal · Official Faculty Dossier</Text>
         <Text style={styles.headerTitle}>Academic record &amp; data</Text>
       </View>
 
@@ -130,7 +131,7 @@ export const TeacherRecordScreen = ({ onBack, onTabChange, activeTab = 'profile'
               <Text style={styles.profileName}>{user?.fullName || 'Faculty Member'}</Text>
               <Text style={styles.profileRole}>{designation}</Text>
               <Text style={styles.profileDept}>
-                {user?.department?.name || user?.department || 'University of Sahiwal'}
+                {user?.department?.name || user?.department || 'Department of Physics'} (University of Sahiwal)
               </Text>
             </View>
           </View>

@@ -192,7 +192,8 @@ export const HistoryScreen = ({ onBack, onTabChange, activeTab = 'history' }) =>
     <SafeAreaView style={styles.safeArea}>
       {/* Green Header */}
       <View style={styles.header}>
-        <Text style={styles.headerSub}>Faculty Attendance Register</Text>
+        <Text style={{ fontSize: 15, fontWeight: '800', color: '#fde68a' }}>Department of Physics</Text>
+        <Text style={styles.headerSub}>University of Sahiwal · Faculty Attendance Register</Text>
         <Text style={styles.headerTitle}>Attendance history</Text>
 
         {/* Segmented 2-Way Tab Bar (Submitted vs Requests) */}

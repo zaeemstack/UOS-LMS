@@ -184,9 +184,10 @@ export const HodClassesScreen = ({
       <View style={styles.header}>
         <View style={styles.greetingRow}>
           <View style={styles.greetingTextContainer}>
-            <Text style={styles.greetingSub}>HOD Academic Register</Text>
+            <Text style={{ fontSize: 14, fontWeight: '800', color: '#fde68a' }}>Department of Physics</Text>
+            <Text style={styles.greetingSub}>University of Sahiwal · HOD Register</Text>
             <Text style={styles.greetingName} numberOfLines={1}>
-              {user?.fullName || 'Dr. M. Asif Nawaz'}
+              {user?.fullName || 'Head of Department'}
             </Text>
             <Text style={styles.greetingRole}>Head of Department · Teaching Timetable</Text>
           </View>

@@ -28,7 +28,7 @@ export const ProfileModal = ({ visible, onClose, user, onSignOut }) => {
     } catch (_) {}
 
     if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.confirm === 'function') {
-      if (window.confirm('Are you sure you want to sign out of the University of Sahiwal Attendance Portal?')) {
+      if (window.confirm('Are you sure you want to sign out of the Department of Physics, University of Sahiwal Attendance Portal?')) {
         onClose();
         if (onSignOut) onSignOut();
       }
@@ -37,7 +37,7 @@ export const ProfileModal = ({ visible, onClose, user, onSignOut }) => {
 
     Alert.alert(
       'Sign Out Confirmation',
-      'Are you sure you want to sign out of the University of Sahiwal Attendance Portal?',
+      'Are you sure you want to sign out of the Department of Physics, University of Sahiwal Attendance Portal?',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -62,7 +62,7 @@ export const ProfileModal = ({ visible, onClose, user, onSignOut }) => {
       : 'Faculty / Lecturer';
 
   const departmentDisplay =
-    user.department?.name || user.department || 'University of Sahiwal';
+    user.department?.name || user.department || 'Department of Physics';
 
   return (
     <Modal
@@ -136,10 +136,17 @@ export const ProfileModal = ({ visible, onClose, user, onSignOut }) => {
               </View>
             </View>
 
-            {/* University Tag */}
+            {/* Department & University Tag */}
             <View style={styles.universityBadgeRow}>
-              <MaterialCommunityIcons name="school" size={16} color="#166534" style={{ marginRight: 6 }} />
-              <Text style={styles.universityBadgeText}>University of Sahiwal · Attendance Portal</Text>
+              <MaterialCommunityIcons name="school" size={18} color="#166534" style={{ marginRight: 8 }} />
+              <View>
+                <Text style={[styles.universityBadgeText, { fontSize: 13, fontWeight: '800' }]}>
+                  Department of Physics
+                </Text>
+                <Text style={[styles.universityBadgeText, { fontSize: 10.5, fontWeight: '500', color: '#475569' }]}>
+                  University of Sahiwal · Attendance Portal
+                </Text>
+              </View>
             </View>
 
             {/* Prominent Red Sign Out Button */}

@@ -408,7 +408,8 @@ export const HodTimetableManagerScreen = ({
     <SafeAreaView style={styles.safeArea}>
       {/* Green Header */}
       <View style={styles.header}>
-        <Text style={styles.headerSub}>Department Administration</Text>
+        <Text style={{ fontSize: 15, fontWeight: '800', color: '#fde68a' }}>Department of Physics</Text>
+        <Text style={styles.headerSub}>University of Sahiwal · Administration</Text>
         <Text style={styles.headerTitle}>
           {managerMode === 'students'
             ? 'Class student enrollment'

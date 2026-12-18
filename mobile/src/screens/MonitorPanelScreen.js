@@ -271,7 +271,8 @@ export const MonitorPanelScreen = () => {
       <View style={styles.header}>
         <View style={styles.headerTopRow}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.headerSub}>Campus Class Monitoring Panel</Text>
+            <Text style={{ fontSize: 14, fontWeight: '800', color: '#fde68a' }}>Department of Physics</Text>
+            <Text style={styles.headerSub}>University of Sahiwal · Class Monitoring Panel</Text>
             <Text style={styles.headerTitle}>{user?.fullName || 'Classroom Monitor'}</Text>
             <Text style={styles.headerMeta}>
               Live Schedule: {serverDay} {serverTime ? `· ${serverTime}` : ''}

@@ -45,7 +45,8 @@ class EmailService {
     const subject = `[Action Required] Attendance Unlock Request: ${teacherName} (${courseCode})`;
     const html = `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; rounded: 8px;">
-        <h2 style="color: #047857;">University of Sahiwal — Attendance Management Portal</h2>
+        <h2 style="color: #0a4d36; margin-bottom: 2px;">Department of Physics</h2>
+        <p style="font-size: 12px; color: #64748b; margin-top: 0;">University of Sahiwal — Attendance Management Portal</p>
         <p>Dear <strong>${hodName || 'Head of Department'}</strong>,</p>
         <p>A faculty member has submitted a formal attendance override request for an expired or locked lecture session:</p>
         
@@ -144,7 +145,7 @@ class EmailService {
     if (this.isConfigured && this.transporter) {
       try {
         const info = await this.transporter.sendMail({
-          from: process.env.EMAIL_FROM || '"University of Sahiwal Attendance" <noreply@uosahiwal.edu.pk>',
+          from: process.env.EMAIL_FROM || '"Department of Physics (University of Sahiwal)" <noreply@uosahiwal.edu.pk>',
           to,
           subject,
           html,

@@ -571,7 +571,7 @@ export const exportSingleTeacherSemesterCsv = async (req, res) => {
     const csvRows = [];
 
     // Header Metadata
-    csvRows.push([escapeCsv('UNIVERSITY OF SAHIWAL - FACULTY ATTENDANCE SEMESTER AUDIT LEDGER')]);
+    csvRows.push([escapeCsv('DEPARTMENT OF PHYSICS (UNIVERSITY OF SAHIWAL) - FACULTY ATTENDANCE SEMESTER AUDIT LEDGER')]);
     csvRows.push([escapeCsv(`Faculty Member: ${teacher.fullName}`), escapeCsv(`Employee ID: ${teacher.employeeOrRollId}`), escapeCsv(`Department: ${teacher.department?.name || 'Physics'}`)]);
     csvRows.push([escapeCsv(`Official Email: ${teacher.email}`), escapeCsv(`Total Classes Conducted: ${allSessions.length}`), escapeCsv(`Generated At: ${new Date().toLocaleString()}`)]);
     csvRows.push([]); // blank line

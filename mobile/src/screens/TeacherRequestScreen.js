@@ -128,7 +128,8 @@ export const TeacherRequestScreen = ({ onBack, onTabChange, activeTab = 'request
       >
         {/* Green Header */}
         <View style={styles.header}>
-          <Text style={styles.headerSub}>Late Arrival &amp; Lock Release</Text>
+          <Text style={{ fontSize: 15, fontWeight: '800', color: '#fde68a' }}>Department of Physics</Text>
+          <Text style={styles.headerSub}>University of Sahiwal · Late Arrival &amp; Lock Release</Text>
           <Text style={styles.headerTitle}>Request override from HOD</Text>
         </View>
 

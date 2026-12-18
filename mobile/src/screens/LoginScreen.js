@@ -104,8 +104,9 @@ export const LoginScreen = () => {
             />
           </View>
 
-          {/* University Title & Subtitle */}
-          <Text style={styles.universityTitle}>University of Sahiwal</Text>
+          {/* Department & University Title */}
+          <Text style={styles.universityTitle}>Department of Physics</Text>
+          <Text style={styles.universitySubName}>University of Sahiwal</Text>
           <Text style={styles.portalSubtitle}>
             Attendance &amp; Faculty Management Portal
           </Text>
@@ -295,15 +296,22 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   universityTitle: {
-    fontSize: 26,
+    fontSize: 25,
     fontWeight: '800',
     color: '#ffffff',
     letterSpacing: 0.2,
+    marginBottom: 2,
+    textAlign: 'center',
+  },
+  universitySubName: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#fde68a',
     marginBottom: 4,
     textAlign: 'center',
   },
   portalSubtitle: {
-    fontSize: 14,
+    fontSize: 12,
     color: '#d1fae5',
     fontWeight: '400',
     textAlign: 'center',

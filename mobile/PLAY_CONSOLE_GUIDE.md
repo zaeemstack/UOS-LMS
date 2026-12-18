@@ -41,9 +41,9 @@ Run `npx prisma db push` on the live backend if initializing a fresh database.
 
 ## 4. Play Console Form Answers
 - **App Name:** `UOS Attendance`
-- **Short Description (<= 80 chars):** `Official University of Sahiwal faculty attendance, timetable & analytics app.`
+- **Short Description (<= 80 chars):** `Department of Physics (University of Sahiwal) attendance & timetable portal.`
 - **Full Description:**
-  `UOS Attendance is the official academic attendance and timetable management portal for the University of Sahiwal. Faculty members and Heads of Department (HODs) can verify campus attendance securely with on-device biometrics, manage CSV/PDF/Word timetables with automatic version archiving, upload student rosters, review override requests, and analyze real-time attendance percentages.`
+  `UOS Attendance is the official academic attendance, classroom monitoring, and timetable management portal for the Department of Physics, University of Sahiwal. Faculty members, Heads of Department (HODs), and Campus Monitors can verify campus attendance securely with on-device biometrics, manage CSV/PDF/Word timetables with automatic version archiving, upload student rosters, report empty classrooms, and analyze real-time attendance percentages.`
 - **App Access:** Provide a dedicated Play Review account (`Email` + `Password`) in Play Console -> App Content -> App Access so Google reviewers can sign in.
 - **Data Safety:**
   - Data collected: Name, Email address, User IDs (Employee/Roll ID), App activity / Academic Attendance logs.

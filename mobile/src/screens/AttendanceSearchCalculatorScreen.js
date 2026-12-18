@@ -150,6 +150,7 @@ export const AttendanceSearchCalculatorScreen = ({ onTabChange, activeTab = 'cal
     <SafeAreaView style={styles.safeArea}>
       {/* Green Header */}
       <View style={styles.header}>
+        <Text style={{ fontSize: 15, fontWeight: '800', color: '#fde68a' }}>Department of Physics</Text>
         <Text style={styles.headerSub}>University of Sahiwal · Attendance Analytics</Text>
         <Text style={styles.headerTitle}>Attendance Search &amp; Calculator</Text>
         <Text style={styles.headerNote}>

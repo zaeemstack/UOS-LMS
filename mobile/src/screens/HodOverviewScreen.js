@@ -165,10 +165,11 @@ export const HodOverviewScreen = ({ onBack, onTabChange, activeTab = 'requests' 
           </TouchableOpacity>
         )}
 
+        <Text style={{ fontSize: 15, fontWeight: '800', color: '#fde68a' }}>
+          {user?.department?.name || 'Department of Physics'}
+        </Text>
         <Text style={styles.headerSubtitle}>
-          {user?.role === 'HOD'
-            ? `HOD · ${user?.department?.name || user?.department || 'Department'}`
-            : 'Department Administration'}
+          University of Sahiwal · {user?.role === 'HOD' ? 'HOD Administration' : 'Department Administration'}
         </Text>
         <Text style={styles.headerTitle}>Department overview</Text>
       </View>

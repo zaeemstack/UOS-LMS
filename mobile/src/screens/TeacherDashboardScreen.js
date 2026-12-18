@@ -342,6 +342,7 @@ export const TeacherDashboardScreen = ({
               />
             </View>
             <View style={styles.greetingTextContainer}>
+              <Text style={styles.greetingDeptTitle}>Department of Physics</Text>
               <Text style={styles.greetingSub}>University of Sahiwal</Text>
               <Text style={styles.greetingName} numberOfLines={1}>
                 {user?.fullName || 'Faculty Member'}
@@ -574,9 +575,14 @@ const styles = StyleSheet.create({
   greetingTextContainer: {
     flex: 1,
   },
+  greetingDeptTitle: {
+    fontSize: 14,
+    color: '#fde68a',
+    fontWeight: '800',
+  },
   greetingSub: {
-    fontSize: 13,
-    color: 'rgba(255, 255, 255, 0.78)',
+    fontSize: 11,
+    color: 'rgba(255, 255, 255, 0.8)',
     fontWeight: '500',
     marginBottom: 2,
   },

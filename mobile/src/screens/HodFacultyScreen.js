@@ -174,7 +174,8 @@ export const HodFacultyScreen = ({ onBack, onTabChange, activeTab = 'faculty' })
     <SafeAreaView style={styles.safeArea}>
       {/* Green Header */}
       <View style={styles.header}>
-        <Text style={styles.headerSub}>Department Administration</Text>
+        <Text style={{ fontSize: 15, fontWeight: '800', color: '#fde68a' }}>Department of Physics</Text>
+        <Text style={styles.headerSub}>University of Sahiwal · Administration</Text>
         <Text style={styles.headerTitle}>Faculty roster &amp; registers</Text>
         <Text style={styles.headerNote}>
           Tap any teacher to inspect their complete submitted attendance records.
